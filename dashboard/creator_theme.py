@@ -53,7 +53,7 @@ def text(draw, xy, value, size, fill, bold=False, anchor=None):
 
 # More saturated falloff keeps thin bars coloured after Discord downsizes them.
 RAIL_GLOW = {
-    COLORS["green"]: "#00FFAB",
+    COLORS["green"]: "#00A670",
     COLORS["purple"]: "#9646FF",
     COLORS["blue"]: "#187FFF",
 }
