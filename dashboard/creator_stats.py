@@ -5,7 +5,6 @@ from branding import BRAND_SHORT, LOGO_PATH
 
 from PIL import ImageDraw
 
-from config import TIER_THRESHOLDS
 from database import Creator, Referral, next_referral_reward, referral_reward_for_diamonds
 from dashboard.style import (
     circular_avatar,
@@ -16,13 +15,12 @@ from dashboard.style import (
     format_int,
     incentive_label,
     league_color,
-    league_name,
     line,
 )
 from dashboard.creator_theme import COLORS, canvas, rounded, text, rail, bloom, diamond
 from dashboard.trends import TrendPoint, load_creator_daily_trends
 from dashboard.league_badges import badge_name, draw_badge
-from importer import get_active_incentive_tier, get_next_tier, get_tier
+from importer import get_active_incentive_tier
 
 
 ACTIVENESS_LEVELS = [
@@ -121,21 +119,6 @@ def _best_day_panel(draw: ImageDraw.ImageDraw, points: list[TrendPoint]) -> None
 
 
 
-def _tier_label(tier: int) -> str:
-    return f"Tier {tier}"
-
-
-def _next_tier_progress(diamonds: int) -> tuple[str, str, int | None, float]:
-    current_tier = get_tier(diamonds)
-    next_tier, next_threshold = get_next_tier(diamonds)
-    current_floor = TIER_THRESHOLDS[current_tier]
-    if next_tier is None or next_threshold is None:
-        return _tier_label(current_tier), "Max Tier", None, 100.0
-    span = max(1, next_threshold - current_floor)
-    pct = max(0.0, min(100.0, (diamonds - current_floor) / span * 100))
-    return _tier_label(current_tier), _tier_label(next_tier), next_threshold, pct
-
-
 def _referral_card(draw: ImageDraw.ImageDraw, x: int, y: int, referral: Referral, featured: bool = False) -> None:
     card_w = 408
     rounded(draw, (x, y, x + card_w, y + 180), 10, COLORS["panel"], COLORS["border"])
@@ -226,20 +209,18 @@ def render_creator_stats(creator: Creator, total_creators: int, output_path: Pat
     # Referrals are intentionally hidden on this profile. Keep the argument and
     # referral renderers above so tracking, rewards, and existing callers survive.
     image, draw = canvas(1540, 720)
-    # This card shows current-month performance. The persisted creator tier can
-    # represent a previous month and may stay at its default without that data.
-    confirmed=(league_context or {}).get('league') or {}
-    current_name=confirmed.get('name')
-    published=(league_context or {}).get('rules',[])
-    current_rule=next((rule for rule in published if rule['name']==current_name),None)
-    display_tier=current_rule['rank'] if current_rule else 1
+    snapshot = league_context or {}
+    current_name = snapshot.get('name')
+    display_tier = snapshot.get('tier')
+    amount = snapshot.get('diamonds')
+    performance = snapshot.get('performance_tier')
     points = load_creator_daily_trends(creator) if trend_points is None else trend_points
     panel = lambda box: rounded(draw, box, 18, COLORS["panel_alt"], COLORS["border"])
 
     # Identity / current league, following the supplied two-column reference.
     panel((20,20,662,181))
     bloom(draw,(40,48,145,153),COLORS["blue"],85,17)
-    circular_avatar(image,draw,42,47,106,creator.creator_name,creator.rank,creator.avatar_path,league_color(display_tier),str(display_tier))
+    circular_avatar(image,draw,42,47,106,creator.creator_name,creator.rank,creator.avatar_path,league_color(display_tier) if display_tier else None, str(display_tier) if display_tier else None)
     if LOGO_PATH.exists():
         draw_aether_logo(image,draw,171,30,128,25,framed=False)
     else:
@@ -259,8 +240,8 @@ def render_creator_stats(creator: Creator, total_creators: int, output_path: Pat
     panel((20,197,662,700))
     text(draw,(44,219),"MONTH TO DATE",20,COLORS["text"],True)
     text(draw,(47,288),"TOTAL DIAMONDS",11,COLORS["muted"],True)
-    text(draw,(44,344),fit_text(format_int(creator.diamonds),263,54,True),54,COLORS["text"],True,"lm")
-    text(draw,(47,390),"MONTHLY PERFORMANCE",10,COLORS["purple"],True,"lm")
+    text(draw,(44,344),fit_text(format_int(amount) if amount is not None else "Pending",263,54,True),54,COLORS["text"],True,"lm")
+    text(draw,(47,390),f"PERFORMANCE TIER {performance}" if performance else "AWAITING REPORT",10,COLORS["purple"],True,"lm")
     for x,value,label,kind,color in (
         (358,format_hours(creator.hours),"LIVE HOURS","hours",COLORS["blue"]),
         (470,str(creator.days),"VALID DAYS","days",COLORS["purple"]),
@@ -283,24 +264,27 @@ def render_creator_stats(creator: Creator, total_creators: int, output_path: Pat
     _daily_diamonds_chart(draw,points,graph_days,graph_history,as_of)
 
     # Current award and current-month projection use published website rules.
-    from website_statistics import projection
-    projected,next_rule=projection(league_context)
     panel((682,20,1520,316))
     text(draw,(708,43),"LEAGUE JOURNEY",22,COLORS["text"],True)
-    text(draw,(1494,55),"PUBLISHED WEBSITE RULES",10,COLORS["muted"],True,"rm")
+    period = f"{snapshot.get('start') or 'Pending'}  -  {snapshot.get('end') or 'awaiting report'}"
+    text(draw,(1494,55),period,13,COLORS["muted"],True,"rm")
     rounded(draw,(706,88,1496,247),16,"#101529","#3D3458")
-    text(draw,(733,117),"CURRENT / PREVIOUS FULL MONTH",12,COLORS['muted'],True)
-    text(draw,(733,153),current_name or 'Awaiting verified history',25,COLORS['text'],True)
-    text(draw,(733,190),"PROJECTED NEXT-MONTH LEAGUE",12,COLORS['muted'],True)
-    text(draw,(733,224),projected['name'] if projected else 'Awaiting published report data',22,COLORS['purple'],True)
-    text(draw,(1130,117),"NEXT PUBLISHED TARGET",12,COLORS['muted'],True)
-    text(draw,(1130,153),next_rule['name'] if next_rule else 'No next target available',22,COLORS['text'],True)
-    if next_rule:
-        for index,q in enumerate(next_rule['requirements'][:3]):
-            actual=(league_context or {}).get(q['type'])
-            value='Unavailable' if actual is None else format_int(actual)
-            text(draw,(1130,185+index*20),f"{q['type']}: {value} / {format_int(q['value'])}",13,COLORS['subtext'])
-    text(draw,(710,277),"Projection is not a confirmed league award.",13,COLORS['muted'])
+    text(draw,(733,117),"PROJECTED NEXT MONTH",12,COLORS['muted'],True)
+    text(draw,(733,151),snapshot.get('projected') or 'Awaiting report',25,COLORS['purple'],True)
+    text(draw,(1130,117),"NEXT LEAGUE",12,COLORS['muted'],True)
+    goal = snapshot.get('next') or ('Highest league' if snapshot.get('projected') else 'Pending')
+    text(draw,(1130,151),goal,22,COLORS['text'],True)
+    pct = snapshot.get('percent')
+    if pct is not None:
+        rounded(draw,(733,190,1469,201),5,"#303352")
+        if pct > 0:
+            rounded(draw,(733,190,733+max(2,int(736*pct/100)),201),2,COLORS['purple'])
+        detail = (f"{format_int(snapshot['remaining'])} diamonds remaining to {format_int(snapshot['threshold'])}"
+                  if snapshot.get('next') else "Highest league reached")
+        text(draw,(733,211),f"{pct}%   -   {detail}",14,COLORS['subtext'],True)
+    status = {'confirmed':'Confirmed', 'starting':'Starting league',
+              'carried':'Last verified league - previous report pending'}.get(snapshot.get('state'),'Awaiting verification')
+    text(draw,(710,277),f"{status}  {snapshot.get('source_end') or ''}",13,COLORS['muted'])
 
     # Activity and real incentive requirements replace unavailable streak data.
     panel((682,334,1084,537))

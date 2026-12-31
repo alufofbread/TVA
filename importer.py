@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import calendar
+from datetime import timedelta
 import hashlib
 import json
 import re
@@ -339,10 +340,10 @@ def load_creators_from_spreadsheet(path: Path, report_date: date | None = None, 
     else:
         df["join_date"] = None
     has_previous_month_diamonds = "previous_month_diamonds" in df.columns
-    df['_previous_month_known'] = (df['previous_month_diamonds'].apply(lambda value: clean_optional_text(value) not in ('','-'))
+    df['_previous_month_known'] = (df['previous_month_diamonds'].apply(lambda value: bool(re.fullmatch(r'[0-9]+(?:\.0+)?', clean_optional_text(value).replace(',', ''))))
                                    if has_previous_month_diamonds else False)
     if not has_previous_month_diamonds:
-        df["previous_month_diamonds"] = df["diamonds"]
+        df["previous_month_diamonds"] = None
 
     for metric in ("new_followers", "previous_month_diamonds"):
         df[metric] = df[metric].apply(parse_number)
@@ -395,6 +396,12 @@ def load_creators_from_spreadsheet(path: Path, report_date: date | None = None, 
             if len(group)>1:
                 raise ImportErrorWithContext('Conflicting creator snapshots for the same period; correct the export before importing.')
         latest = group.iloc[-1]
+        # The sync contract labels every accepted row as month-to-date.
+        dates = re.findall(r'\d{4}-\d{2}-\d{2}', str(latest.get('data_period', '')))
+        if len(dates) >= 2 and dates[0] != report_date.replace(day=1).isoformat():
+            raise ImportErrorWithContext('Expected a month-to-date report beginning on day one.')
+        if dates and dates[-1] != report_date.isoformat():
+            raise ImportErrorWithContext('Creator period does not match the report date.')
         monthly = {
             "creator_name": creator_name,
             "creator_id": latest["creator_id"],
@@ -443,7 +450,7 @@ def load_creators_from_spreadsheet(path: Path, report_date: date | None = None, 
                 "days": days,
                 "battles": battles,
                 "new_followers": new_followers,
-                "tier": get_tier(previous_month_diamonds if row['previous_month_known'] else diamonds),
+                "tier": get_tier(previous_month_diamonds) if row['previous_month_known'] else 1,
                 "preserve_existing_tier": not row['previous_month_known'],
                 "rank": index + 1,
                 "incentive_status": incentive_status(diamonds, days, hours, report_date),
@@ -486,6 +493,14 @@ def import_spreadsheet(database, path: Path, report_date: date | None = None, pu
         else:
             previous = {c.creator_id: asdict(c) for c in database.get_creators()}
             legacy_duplicate = database.has_import_hash(file_hash)
+            # Reconcile the local achievement cache at rollover. A prior-day
+            # snapshot only qualifies if it closes the previous calendar month.
+            if latest and latest['report_date'] == (observed_on.replace(day=1) - timedelta(days=1)).isoformat():
+                for row in creators:
+                    prior = previous.get(row['creator_id'])
+                    if prior and row['preserve_existing_tier']:
+                        row['tier'] = get_tier(prior['diamonds'])
+                        row['preserve_existing_tier'] = False
             database.replace_creators(creators, path.name, file_hash, snapshot_hash)
             if not legacy_duplicate:
                 database.update_referrals_from_snapshot(creators, observed_on)

@@ -1,5 +1,4 @@
 import unittest
-from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from database import Creator
@@ -10,16 +9,62 @@ from dashboard.league_badges import badge_name
 
 
 class LeagueBoundaryTests(unittest.TestCase):
-    def test_card_does_not_show_stale_saved_tier(self):
+    def test_confirmed_badge_once_and_performance_separate(self):
+        from unittest.mock import patch
+        from dashboard.league_badges import draw_badge
+        from dashboard.style import text
         creator=Creator('fixture','example.creator',1000000,40,15,0,100,1,2,'ACHIEVED','','','','')
         with TemporaryDirectory() as folder:
-            stale=Path(folder)/'stale.png'
-            current=Path(folder)/'current.png'
-            render_creator_stats(creator,10,stale,trend_points=[])
-            render_creator_stats(replace(creator,tier=7),10,current,trend_points=[])
-            self.assertEqual(stale.read_bytes(),current.read_bytes(),
-                             'Saved tier 1 must not override the monthly Millionaire badge, tier label or border')
-            self.assertEqual(creator.tier,1,'Rendering must preserve historical database values')
+            for tier,name in [(1,'Rising'),(2,'Star'),(4,'Premier'),(5,'Elite'),(7,'Millionaire'),(9,'Icon')]:
+                snapshot=dict(name=name,tier=tier,state='confirmed',diamonds=1000000,
+                              performance_tier=7,projected='Millionaire',threshold=2500000,
+                              next='Icon',percent=40,remaining=1500000,start='2026-12-01',end='2026-12-15')
+                path=Path(folder)/(name+'.png')
+                with patch('dashboard.creator_stats.draw_badge',wraps=draw_badge) as badge, \
+                     patch('dashboard.creator_stats.text',wraps=text) as labels:
+                    render_creator_stats(creator,10,path,trend_points=[],league_context=snapshot)
+                    badge.assert_called_once()
+                    self.assertEqual(badge.call_args.args[1],name.lower())
+                    strings=[call.args[2] for call in labels.call_args_list]
+                    self.assertIn('PERFORMANCE TIER 7',strings)
+                    self.assertTrue(any('1,500,000 diamonds remaining' in label for label in strings))
+                    self.assertGreater(path.stat().st_size,1000)
+            self.assertEqual(creator.tier,1)
+
+    def test_cached_award_uses_month_close_only(self):
+        from importer import import_spreadsheet
+        from database import Database
+        with TemporaryDirectory() as folder:
+            db=Database(Path(folder)/'test.db')
+            path=Path(folder)/'sample.csv'
+            for day,total,tier in [('2026-08-31',350000,1),('2026-09-01',0,4),
+                                   ('2026-09-20',1000000,4),('2026-10-01',100,4)]:
+                path.write_text('Creator ID,Creator,Diamonds,Hours,Days,Battles,Data period\n'
+                                f'alice,Alice,{total},1,1,1,{day}\n')
+                import_spreadsheet(db,path,publish=False)
+                self.assertEqual(db.get_creators()[0].tier,tier)
+
+    def test_partial_range_cannot_become_final(self):
+        from importer import load_creators_from_spreadsheet, ImportErrorWithContext
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/'partial.csv'
+            path.write_text('Creator ID,Creator,Diamonds,Hours,Days,Battles,Data period\n'
+                            'alice,Alice,500000,30,10,1,2026-09-15 ~ 2026-09-30\n')
+            with self.assertRaisesRegex(ImportErrorWithContext,'month-to-date'):
+                load_creators_from_spreadsheet(path,cache_avatars=False)
+
+    def test_import_missing_previous_preserves_or_starts(self):
+        from importer import import_spreadsheet
+        from database import Database
+        with TemporaryDirectory() as folder:
+            db=Database(Path(folder)/'test.db')
+            path=Path(folder)/'sample.csv'
+            for day,previous in [('12','-'),('13','350000'),('14','-')]:
+                path.write_text('Creator ID,Creator,Diamonds,Hours,Days,Battles,Data period,Diamonds last month\n'
+                                f'alice,Alice,5000000,30,10,1,2026-09-{day},{previous}\n')
+                import_spreadsheet(db,path,publish=False)
+                self.assertEqual(db.get_creators()[0].tier,1 if day=='12' else 4)
+                self.assertTrue(import_spreadsheet(db,path,publish=False).duplicate)
 
     def test_league_changes_only_at_confirmed_boundary(self):
         cases=[(0,1,'Rising'),(99999,1,'Rising'),(100000,2,'Star'),

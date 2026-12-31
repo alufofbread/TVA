@@ -32,3 +32,12 @@ def projection(context):
     current=reached[-1] if reached else None
     next_rule=next((rule for rule in rules if current is None or rule['rank']>current['rank']),None)
     return current,next_rule
+
+
+async def calendar_league(creator_id):
+    # Independent of chart sync and the date of the last local import.
+    try:
+        return await asyncio.to_thread(rpc, 'creator_calendar_league', creator=creator_id)
+    except Exception:
+        logging.warning('Calendar league unavailable. Check migration 042 and service access.')
+        return None
