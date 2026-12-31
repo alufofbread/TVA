@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent
 LEAGUE_NAMES = {
     1: "Rising",
     2: "Star",
-    3: "Star",
+    3: "Premier",
     4: "Premier",
     5: "Elite",
     6: "Elite",
@@ -25,7 +25,7 @@ LEAGUE_NAMES = {
 LEAGUE_COLORS = {
     1: "#D9E0EC",
     2: "#3298FF",
-    3: "#3298FF",
+    3: "#9861FF",
     4: "#9861FF",
     5: "#F15ABC",
     6: "#F15ABC",
