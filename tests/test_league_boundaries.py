@@ -15,7 +15,7 @@ class LeagueBoundaryTests(unittest.TestCase):
         from dashboard.style import text
         creator=Creator('fixture','example.creator',1000000,40,15,0,100,1,2,'ACHIEVED','','','','')
         with TemporaryDirectory() as folder:
-            for tier,name in [(1,'Rising'),(2,'Star'),(4,'Premier'),(5,'Elite'),(7,'Millionaire'),(9,'Icon')]:
+            for tier,name in [(1,'Rising'),(2,'Star'),(3,'Premier'),(4,'Premier'),(5,'Elite'),(7,'Millionaire'),(9,'Icon')]:
                 snapshot=dict(name=name,tier=tier,state='confirmed',diamonds=1000000,
                               performance_tier=7,projected='Millionaire',threshold=2500000,
                               next='Icon',percent=40,remaining=1500000,start='2026-12-01',end='2026-12-15')
@@ -36,7 +36,7 @@ class LeagueBoundaryTests(unittest.TestCase):
         from unittest.mock import patch
         from dashboard.league_badges import draw_badge
         creator = Creator('fixture','example.creator',5000000,40,15,0,100,1,2,'ACHIEVED','','','','')
-        cases = [('Premier',0,'Rising'),('Rising',100000,'Star'),('Star',300000,'Premier'),
+        cases = [('Premier',0,'Rising'),('Rising',100000,'Star'),('Star',199999,'Star'),('Star',200000,'Premier'),('Premier',499999,'Premier'),
                  ('Premier',500000,'Elite'),('Elite',1000000,'Millionaire'),
                  ('Millionaire',2500000,'Icon'),('Icon',None,None),
                  ('Rising',None,None),(None,300000,'Premier'),(None,None,None)]
@@ -111,7 +111,7 @@ class LeagueBoundaryTests(unittest.TestCase):
 
     def test_league_changes_only_at_confirmed_boundary(self):
         cases=[(0,1,'Rising'),(99999,1,'Rising'),(100000,2,'Star'),
-               (199999,2,'Star'),(200000,3,'Star'),(299999,3,'Star'),
+               (199999,2,'Star'),(200000,3,'Premier'),(299999,3,'Premier'),
                (300000,4,'Premier'),(499999,4,'Premier'),
                (500000,5,'Elite'),(699999,5,'Elite'),(700000,6,'Elite'),
                (999999,6,'Elite'),(1000000,7,'Millionaire'),
