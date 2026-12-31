@@ -21,3 +21,18 @@ systems and retain their existing rules. Website verified leagues require a
 complete calendar-month report; partial-month progress is not a confirmed award.
 Use the supplied Rising, Star, Premier, Elite, Millionaire and Icon PNG badges.
 The Support Bot and FT Notifier have no independent league classifier.
+
+## Calendar awards
+
+The profile contract is Supabase creator_calendar_league(creator), installed by
+aether-site migration 042. Both clients use the London calendar. Active
+league_rules define league thresholds. The SQL diamond_tier function returns
+the independent 1-10 tier. Rank 3 is Premier, while diamond tier 3 is Star.
+
+A new creator gets Rising immediately. A completed prior month sets the award.
+Carry forward the last verified award with its date during a reporting gap.
+A missing metric remains unknown. Only the latest month-to-date total drives
+the projection and progress toward the next league. A corrected final report
+supersedes the earlier result for that month. Historical report views keep
+their explicit reporting date. Local importer tiers are an achievement cache
+and never determine profile artwork.

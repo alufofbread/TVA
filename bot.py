@@ -21,7 +21,7 @@ from dashboard.creator_stats import render_creator_stats
 from dashboard.leaderboard import render_leaderboard
 from dashboard.referrals import render_all_referrals
 from dashboard.trends import load_creator_daily_trends
-from website_statistics import context as statistics_context, creator_context
+from website_statistics import context as statistics_context, creator_context, calendar_league
 from database import Database
 from importer import ImportErrorWithContext, import_spreadsheet
 from config import CHANNEL_PURPOSES, MAX_REPORT_BYTES
@@ -204,7 +204,8 @@ async def render_creator_dashboard_files(creator_id: str, graph_days: int = 7) -
     verified=creator_context(contract,creator.creator_id)
     history=verified['history'] if verified else bot.database.creator_history(creator.creator_id)
     await asyncio.to_thread(render_creator_stats, creator, len(creators), output_path, referrals, points,
-        league_context=verified,graph_history=history,graph_days=graph_days)
+        league_context=await calendar_league(creator.creator_id),graph_history=history,graph_days=graph_days,
+        local_report=latest['report_date'] if latest else None)
     return output_path, creator.creator_name
 
 

@@ -27,7 +27,7 @@ def record_achievements(database, previous, report_date, import_id, publish):
                     record(row, 'milestone', f'{month}:{threshold}', f'{name} reached {threshold:,} diamonds this month!', baseline)
             if row['incentive_status'] == 'ACHIEVED':
                 record(row, 'incentive', month, f'{name} completed the monthly incentive!', baseline)
-            if before and before['tier'] != row['tier']:
+            if before and league_name(before['tier']) != league_name(row['tier']):
                 record(row, 'league', f'{day}:{row["tier"]}',
                        f'{name}: {league_name(before["tier"])} (tier {before["tier"]}) to {league_name(row["tier"])} (tier {row["tier"]}).')
             if before and before['report_date'][:7] == month and before['rank'] != row['rank']:
