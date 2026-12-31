@@ -82,3 +82,16 @@ class CardTests(TestCase):
         self.assertGreater(half.getpixel((80,36))[1], 0)
         self.assertEqual(half.getpixel((200,36)), (0,0,0))
         self.assertEqual(sample(125).tobytes(), sample(100).tobytes())
+
+    def test_neon_colours_survive_thumbnail_resizing(self):
+        from PIL import Image, ImageDraw
+        from dashboard.creator_theme import COLORS, rail
+        for colour, channel in [('green',1), ('purple',2), ('blue',2)]:
+            with self.subTest(colour=colour):
+                image = Image.new('RGB',(560,120))
+                rail(ImageDraw.Draw(image),20,25,240,6,60,accent=COLORS[colour])
+                small = image.resize((140,30),Image.Resampling.LANCZOS)
+                halo = small.getpixel((40,10))
+                self.assertGreater(halo[channel],40)
+                self.assertLess(max(small.getpixel((110,10))),5)
+                self.assertGreater(min(small.getpixel((40,14))),100)
