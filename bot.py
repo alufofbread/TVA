@@ -204,8 +204,7 @@ async def render_creator_dashboard_files(creator_id: str, graph_days: int = 7) -
     verified=creator_context(contract,creator.creator_id)
     history=verified['history'] if verified else bot.database.creator_history(creator.creator_id)
     await asyncio.to_thread(render_creator_stats, creator, len(creators), output_path, referrals, points,
-        league_context=await calendar_league(creator.creator_id),graph_history=history,graph_days=graph_days,
-        local_report=latest['report_date'] if latest else None)
+        league_context=await calendar_league(creator.creator_id),graph_history=history,graph_days=graph_days)
     return output_path, creator.creator_name
 
 
@@ -545,7 +544,7 @@ async def leaderboard_command(interaction: discord.Interaction):
 
 
 @bot.tree.command(name="stats", description="Generate an individual creator analytics dashboard.")
-@app_commands.describe(creator_name="Creator username or partial name",days="Recent UK calendar days (default seven)")
+@app_commands.describe(creator_name="Creator username or partial name",days="Most recent reported UK days (default seven)")
 @app_commands.choices(days=[app_commands.Choice(name="7 days",value=7),app_commands.Choice(name="3 days",value=3)])
 @app_commands.check(bot_controller_check)
 async def stats_command(interaction: discord.Interaction, creator_name: str, days: int = 7) -> None:

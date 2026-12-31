@@ -17,14 +17,12 @@ from dashboard.style import (
     fit_text,
     format_hours,
     format_int,
-    incentive_label,
     league_color,
     line,
 )
 from dashboard.creator_theme import COLORS, canvas, rounded, text, rail, bloom, diamond
 from dashboard.trends import TrendPoint, load_creator_daily_trends
 from dashboard.league_badges import BADGES, badge_name, draw_badge
-from importer import get_active_incentive_tier
 
 
 ACTIVENESS_LEVELS = [
@@ -49,12 +47,41 @@ def _metric(draw: ImageDraw.ImageDraw, x: int, y: int, w: int, label: str, value
     line(draw, (x + 22, y + 92, x + 54, y + 92), accent, 2)
 
 
-def _status_badge(draw: ImageDraw.ImageDraw, x: int, y: int, status: str, tier: int = 1) -> None:
-    label, color = incentive_label(status, tier)
-    color = COLORS["purple"] if status == "ACHIEVED" else color
-    fill = "#252044" if status == "ACHIEVED" else "#2B0D13" if status == "NOT_ACHIEVABLE" else "#2A2108"
-    rounded(draw, (x, y, x + 126, y + 26), 13, fill, color)
-    text(draw, (x + 63, y + 6), label.upper(), 10, color, True, "ma")
+# Reward Journey, published 1 December 2026. These display-only milestones
+# are independent of the performance tiers and never trigger payments.
+# Each row is diamonds, live hours, valid days.
+MONTHLY_REWARDS = (
+    (50_000, 30, 11), (100_000, 40, 15), (200_000, 60, 18),
+    (300_000, 60, 18), (500_000, 80, 22), (700_000, 80, 22),
+    (1_000_000, 80, 22), (1_600_000, 80, 22),
+    (2_500_000, 100, 25), (5_000_000, 100, 25),
+)
+
+
+def _reward_tier(snapshot):
+    values = tuple(snapshot.get(key) for key in ('diamonds', 'hours', 'days'))
+    if None in values or not snapshot.get('end'):
+        return None
+    return sum(all(actual >= required for actual, required in zip(values, row))
+               for row in MONTHLY_REWARDS)
+
+
+def _current_reward(draw, snapshot):
+    text(draw,(1124,355),"CURRENT REWARD",17,COLORS["text"],True)
+    tier = _reward_tier(snapshot)
+    if tier is None:
+        text(draw,(1124,437),"Awaiting monthly report",17,COLORS["muted"],True)
+        return
+    label = f"TIER {tier}" if tier else "NONE YET"
+    rounded(draw,(1370,349,1494,377),13,"#252044","#7562AB")
+    text(draw,(1432,363),label,13,COLORS["purple"],True,"mm")
+    caption = "Gift or cash" if tier else "First reward"
+    goal = f"Next tier {tier+1}" if tier < len(MONTHLY_REWARDS) else "Top tier reached"
+    text(draw,(1124,388),f"{caption}  ·  {goal}",13,COLORS["subtext"],True,"lm")
+    diamonds, hours, days = MONTHLY_REWARDS[min(tier, len(MONTHLY_REWARDS)-1)]
+    _progress(draw,1124,406,370,"Diamonds",snapshot["diamonds"],diamonds,format_int,COLORS["purple"])
+    _progress(draw,1124,447,370,"Valid days",snapshot["days"],days,str,COLORS["purple"])
+    _progress(draw,1124,488,370,"Live hours",snapshot["hours"],hours,format_hours,COLORS["blue"])
 
 
 def _progress(draw: ImageDraw.ImageDraw, x: int, y: int, w: int, label: str, current: float, target: float, formatter, color: str) -> None:
@@ -339,12 +366,12 @@ def render_creator_stats(creator: Creator, total_creators: int, output_path: Pat
     if projected and performance:
         projection += f"  ·  Tier {performance}"
     text(draw,(851,260),projection,19,COLORS['purple'],True)
-    status = {'confirmed':'Confirmed', 'starting':'Starting league',
-              'carried':'Last verified league - previous report pending'}.get(snapshot.get('state'),'Awaiting verification')
+    status = {'confirmed':'Current league confirmed', 'starting':'Starting league',
+              'carried':'Previous close pending'}.get(snapshot.get('state'),'Awaiting verification')
     text(draw,(1494,248),status,12,COLORS['muted'],True,'rm')
     text(draw,(1494,273),snapshot.get('source_end') or '',13,COLORS['subtext'],True,'rm')
 
-    # Activity and real incentive requirements replace unavailable streak data.
+    # Activity and monthly rewards are independent.
     panel((682,334,1084,537))
     text(draw,(706,354),"ACTIVENESS",17,COLORS["text"],True)
 
@@ -364,13 +391,7 @@ def render_creator_stats(creator: Creator, total_creators: int, output_path: Pat
     rail(draw,853,513,204,6,min(100,creator.hours/hours*100),accent=COLORS["blue"])
 
     panel((1100,334,1520,537))
-    text(draw,(1124,355),"INCENTIVE",17,COLORS["text"],True)
-
-    incentive=get_active_incentive_tier(creator.diamonds,creator.days,creator.hours)
-    _status_badge(draw,1370,351,creator.incentive_status,int(incentive.get("tier",1)))
-    _progress(draw,1124,400,370,"Diamonds",creator.diamonds,incentive["diamonds"],format_int,COLORS["purple"])
-    _progress(draw,1124,443,370,"Days",creator.days,incentive["days"],lambda v:str(int(v)),COLORS["purple"])
-    _progress(draw,1124,486,370,"Hours",creator.hours,incentive["hours"],lambda v:f"{int(round(v))}h",COLORS["blue"])
+    _current_reward(draw, snapshot)
 
     panel((682,555,1520,700))
     text(draw,(706,573),"PERSONAL BESTS",17,COLORS["text"],True)
