@@ -51,32 +51,58 @@ def text(draw, xy, value, size, fill, bold=False, anchor=None):
     else:
         base_text(draw, xy, value, size, fill, bold, anchor)
 
+# More saturated falloff keeps thin bars coloured after Discord downsizes them.
+RAIL_GLOW = {
+    COLORS["green"]: "#00FFAB",
+    COLORS["purple"]: "#9646FF",
+    COLORS["blue"]: "#187FFF",
+}
+
+
 def rail(draw, x, y, width, height, pct, hero=False, accent=None):
     filled = max(0, min(width, int(width*pct/100)))
     # Blur only a small patch around the filled portion at 2x resolution.
     if filled:
-        pad = 32
+        pad = 48
         glow = Image.new("L", (filled*2+2*pad, height*2+2*pad))
         ImageDraw.Draw(glow).rounded_rectangle(
             (pad, pad, pad+filled*2-1, pad+height*2-1), radius=height, fill=255)
         box = (x*2-pad, y*2-pad, x*2-pad+glow.width, y*2-pad+glow.height)
-        for radius in (13, 5):
-            draw._image.paste(accent or "#826AFF", box, glow.filter(ImageFilter.GaussianBlur(radius)))
+        tint = RAIL_GLOW.get(accent, accent or "#826AFF")
+        # Wide halo, close bloom and a narrow luminous rim.
+        for radius in (18, 10, 4):
+            draw._image.paste(tint, box, glow.filter(ImageFilter.GaussianBlur(radius)))
     base_rounded(draw, (x,y,x+width,y+height), height//2, '#090F23', '#29314C')
     if filled <= 0:
         return
     # Rounded mask keeps zero and very small progress values safe to render.
     strip = Image.new('RGB', (filled*2,height*2))
     sd = ImageDraw.Draw(strip)
-    for i in range(filled*2):
-        t = i / max(1, width*2-1)
-        sd.line((i,0,i,height*2), fill=ImageColor.getrgb(accent) if accent else (int(91+78*t),int(132-6*t),255))
+    if accent:
+        # Keep the leading edge bright without extending it into the empty track.
+        rgb = ImageColor.getrgb(accent)
+        edge = ImageColor.getrgb(tint)
+        for row in range(strip.height):
+            intensity = (1 - abs(row + 0.5 - height) / height) ** 2
+            colour = tuple(round(a + (b-a)*intensity) for a,b in zip(edge,rgb))
+            sd.line((0,row,strip.width-1,row), fill=colour)
+        if filled < width:
+            length = min(strip.width, 32)
+            tip = Image.new("L", (length, strip.height))
+            brush = ImageDraw.Draw(tip)
+            for col in range(length):
+                brush.line((col,0,col,strip.height-1), fill=round(255*((col+1)/length)**3))
+            strip.paste("white", (strip.width-length,0,strip.width,strip.height), tip)
+    else:
+        for i in range(filled*2):
+            t = i / max(1, width*2-1)
+            sd.line((i,0,i,height*2), fill=(int(91+78*t),int(132-6*t),255))
     mask = Image.new('L', strip.size)
     ImageDraw.Draw(mask).rounded_rectangle((0,0,filled*2-1,height*2-1), radius=height, fill=255)
     if accent:
         # A bright core keeps the bar readable in small Discord previews.
-        core = tuple(round(v + (255-v)*0.62) for v in ImageColor.getrgb(accent))
-        sd.line((0,height-1,filled*2-1,height-1), fill=core, width=3)
+        core = tuple(round(v + (255-v)*0.77) for v in ImageColor.getrgb(accent))
+        sd.line((0,height-1,filled*2-1,height-1), fill=core, width=4)
     draw._image.paste(strip, (x*2,y*2), mask)
 
     if hero:
