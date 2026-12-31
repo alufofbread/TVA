@@ -69,3 +69,16 @@ class CardTests(TestCase):
                 _number(Mock(),(0,0),value,width,size)
                 self.assertEqual(label.call_args.args[2],value)
                 self.assertLessEqual(text_width(value,label.call_args.args[3],True),width)
+
+    def test_glow_stops_at_progress_and_empty_bars_stay_dark(self):
+        from PIL import Image, ImageDraw
+        from dashboard.creator_theme import rail
+        def sample(percent):
+            image = Image.new("RGB", (280,100))
+            rail(ImageDraw.Draw(image),20,20,100,8,percent,accent="#73DDB5")
+            return image
+        self.assertEqual(sample(0).getpixel((80,36)), (0,0,0))
+        half = sample(50)
+        self.assertGreater(half.getpixel((80,36))[1], 0)
+        self.assertEqual(half.getpixel((200,36)), (0,0,0))
+        self.assertEqual(sample(125).tobytes(), sample(100).tobytes())

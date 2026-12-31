@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from database import Creator
@@ -9,7 +10,7 @@ from dashboard.league_badges import badge_name
 
 
 class LeagueBoundaryTests(unittest.TestCase):
-    def test_confirmed_badge_once_and_performance_separate(self):
+    def test_goal_badges_and_performance_separate(self):
         from unittest.mock import patch
         from dashboard.league_badges import draw_badge
         from dashboard.style import text
@@ -24,7 +25,13 @@ class LeagueBoundaryTests(unittest.TestCase):
                      patch('dashboard.creator_stats.text',wraps=text) as labels:
                     render_creator_stats(creator,10,path,trend_points=[],league_context=snapshot)
                     self.assertEqual([call.args[1] for call in badge.call_args_list],
-                                     [name.lower(), 'millionaire'])
+                                     [name.lower(), name.lower()] +
+                                     ([] if name == 'Icon' else ['icon']) + ['millionaire'])
+                    boxes = [call.args[2] for call in badge.call_args_list]
+                    self.assertTrue(706 <= boxes[1][0] < boxes[1][2] <= 1092)
+                    if name != 'Icon':
+                        self.assertTrue(1110 <= boxes[2][0] < boxes[2][2] <= 1496)
+                    self.assertGreater(boxes[-1][1],249)
                     self.assertLess(badge.call_args_list[0].args[2][2], badge.call_args_list[1].args[2][0])
                     strings=[call.args[2] for call in labels.call_args_list]
                     self.assertIn('PERFORMANCE TIER 7',strings)
@@ -41,13 +48,16 @@ class LeagueBoundaryTests(unittest.TestCase):
                  ('Millionaire',2500000,'Icon'),('Icon',None,None),
                  ('Rising',None,None),(None,300000,'Premier'),(None,None,None)]
         with TemporaryDirectory() as folder:
-            for current,amount,projected in cases:
+            targets = ['Elite','Premier','Premier','Elite','Elite','Millionaire',
+                       'Icon',None,None,'Star',None,None]
+            self.assertEqual(len(cases),len(targets))
+            for (current,amount,projected),rank_up in zip(cases,targets):
                 with self.subTest(current=current,amount=amount), patch(
                         'dashboard.creator_stats.draw_badge',wraps=draw_badge) as badge:
                     render_creator_stats(creator,10,Path(folder)/'test.png',trend_points=[],
                         league_context=dict(name=current,diamonds=amount,projected=projected))
                     self.assertEqual([c.args[1] for c in badge.call_args_list],
-                                     [n.lower() for n in (current,projected) if n])
+                                     [n.lower() for n in (current,current,rank_up,projected) if n])
 
     def test_synced_metrics_do_not_mix_with_local_reports(self):
         from unittest.mock import patch
@@ -83,7 +93,8 @@ class LeagueBoundaryTests(unittest.TestCase):
         self.assertEqual(_league_goals('Icon',0),(('Icon',2500000),None))
         self.assertEqual(_league_goals(None,0),(None,None))
 
-    def test_cached_award_uses_month_close_only(self):
+    @patch('importer.cache_avatar', return_value=None)
+    def test_cached_award_uses_month_close_only(self, _avatar):
         from importer import import_spreadsheet
         from database import Database
         with TemporaryDirectory() as folder:
@@ -105,7 +116,8 @@ class LeagueBoundaryTests(unittest.TestCase):
             with self.assertRaisesRegex(ImportErrorWithContext,'month-to-date'):
                 load_creators_from_spreadsheet(path,cache_avatars=False)
 
-    def test_import_missing_previous_preserves_or_starts(self):
+    @patch('importer.cache_avatar', return_value=None)
+    def test_import_missing_previous_preserves_or_starts(self, _avatar):
         from importer import import_spreadsheet
         from database import Database
         with TemporaryDirectory() as folder:

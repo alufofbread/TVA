@@ -52,10 +52,17 @@ def text(draw, xy, value, size, fill, bold=False, anchor=None):
         base_text(draw, xy, value, size, fill, bold, anchor)
 
 def rail(draw, x, y, width, height, pct, hero=False, accent=None):
-    if hero and pct > 0:
-        bloom(draw, (x-6,y-7,x+int(width*min(100,pct)/100)+6,y+height+7), '#826AFF', 70, 12)
-    base_rounded(draw, (x,y,x+width,y+height), height//2, '#090F23', '#29314C')
     filled = max(0, min(width, int(width*pct/100)))
+    # Blur only a small patch around the filled portion at 2x resolution.
+    if filled:
+        pad = 32
+        glow = Image.new("L", (filled*2+2*pad, height*2+2*pad))
+        ImageDraw.Draw(glow).rounded_rectangle(
+            (pad, pad, pad+filled*2-1, pad+height*2-1), radius=height, fill=255)
+        box = (x*2-pad, y*2-pad, x*2-pad+glow.width, y*2-pad+glow.height)
+        for radius in (13, 5):
+            draw._image.paste(accent or "#826AFF", box, glow.filter(ImageFilter.GaussianBlur(radius)))
+    base_rounded(draw, (x,y,x+width,y+height), height//2, '#090F23', '#29314C')
     if filled <= 0:
         return
     # Rounded mask keeps zero and very small progress values safe to render.
@@ -66,6 +73,10 @@ def rail(draw, x, y, width, height, pct, hero=False, accent=None):
         sd.line((i,0,i,height*2), fill=ImageColor.getrgb(accent) if accent else (int(91+78*t),int(132-6*t),255))
     mask = Image.new('L', strip.size)
     ImageDraw.Draw(mask).rounded_rectangle((0,0,filled*2-1,height*2-1), radius=height, fill=255)
+    if accent:
+        # A bright core keeps the bar readable in small Discord previews.
+        core = tuple(round(v + (255-v)*0.62) for v in ImageColor.getrgb(accent))
+        sd.line((0,height-1,filled*2-1,height-1), fill=core, width=3)
     draw._image.paste(strip, (x*2,y*2), mask)
 
     if hero:

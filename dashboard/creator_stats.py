@@ -285,21 +285,22 @@ def _league_goals(current, amount):
     return (current, floor), target
 
 
-def _goal(draw, x, heading, goal, amount, color, known):
-    rounded(draw,(x,81,x+386,210),14,"#121A31","#364363")
-    text(draw,(x+18,96),heading,12,color,True)
+def _goal(image, draw, x, heading, goal, amount, color, known):
+    rounded(draw,(x,81,x+386,249),14,"#121A31","#364363")
+    text(draw,(x+18,98),heading,14,color,True)
     if goal is None:
         title = "Highest league" if known else "Awaiting verification"
         text(draw,(x+18,136),title,20,COLORS["text"],True)
         return
     name, target = goal
-    text(draw,(x+18,132),name,20,COLORS["text"],True,"lm")
-    text(draw,(x+367,133),f"{target:,} diamonds",14,COLORS["subtext"],True,"rm")
+    draw_badge(image, badge_name(name), (x+226,88,x+372,187))
+    text(draw,(x+18,144),f"{target:,}",25,COLORS["text"],True,"lm")
+    text(draw,(x+18,166),"DIAMONDS",11,COLORS["muted"],True)
     percent = 0 if amount is None else min(100, 100*amount/target) if target else 100
-    rail(draw,x+18,155,350,8,percent,accent=color)
+    rail(draw,x+18,192,350,9,percent,accent=color)
     detail = ("Awaiting report" if amount is None else "Maintained" if amount >= target
               else f"{target-amount:,} diamonds remaining")
-    text(draw,(x+18,184),detail,14,COLORS["subtext"],True,"lm")
+    text(draw,(x+18,224),detail,14,COLORS["subtext"],True,"lm")
 
 
 def render_creator_stats(creator: Creator, total_creators: int, output_path: Path, referrals: list[Referral] | None = None, trend_points: list[TrendPoint] | None = None, *, league_context=None, graph_history=None, graph_days=7, as_of=None, local_report=None) -> Path:
@@ -376,20 +377,20 @@ def render_creator_stats(creator: Creator, total_creators: int, output_path: Pat
     period = f"{snapshot.get('start') or 'Pending'}  -  {snapshot.get('end') or 'awaiting report'}"
     text(draw,(1494,55),period,13,COLORS["muted"],True,"rm")
     maintain, upgrade = _league_goals(current_name, amount)
-    _goal(draw,706,"MAINTAIN",maintain,amount,COLORS["green"],bool(maintain))
-    _goal(draw,1110,"RANK UP",upgrade,amount,COLORS["purple"],bool(maintain))
+    _goal(image,draw,706,"MAINTAIN",maintain,amount,COLORS["green"],bool(maintain))
+    _goal(image,draw,1110,"RANK UP",upgrade,amount,COLORS["purple"],bool(maintain))
     projected = snapshot.get('projected') if amount is not None else None
     if projected and badge_name(projected) in BADGES:
-        draw_badge(image,badge_name(projected),(706,218,836,307))
-    text(draw,(851,236),"PROJECTED NEXT MONTH",12,COLORS['muted'],True)
+        draw_badge(image,badge_name(projected),(706,256,787,309))
+    text(draw,(798,274),"PROJECTED NEXT MONTH",11,COLORS['muted'],True,'lm')
     projection = projected or "Awaiting report"
     if projected and performance:
         projection += f"  ·  Tier {performance}"
-    text(draw,(851,260),projection,19,COLORS['purple'],True)
+    text(draw,(798,293),projection,16,COLORS['purple'],True,'lm')
     status = {'confirmed':'Current league confirmed', 'starting':'Starting league',
               'carried':'Previous close pending'}.get(snapshot.get('state'),'Awaiting verification')
-    text(draw,(1494,248),status,12,COLORS['muted'],True,'rm')
-    text(draw,(1494,273),snapshot.get('source_end') or '',13,COLORS['subtext'],True,'rm')
+    text(draw,(1494,273),status,12,COLORS['muted'],True,'rm')
+    text(draw,(1494,294),snapshot.get('source_end') or '',13,COLORS['subtext'],True,'rm')
 
     # Activity and monthly rewards are independent.
     panel((682,334,1084,537))
