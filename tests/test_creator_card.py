@@ -1,0 +1,48 @@
+from datetime import date
+from unittest import TestCase
+from unittest.mock import patch, Mock
+
+from dashboard.creator_stats import (
+    MONTHLY_REWARDS, _reward_tier, _reported_days, _number, _current_reward,
+)
+from dashboard.style import text_width
+
+
+class CardTests(TestCase):
+    def test_all_three_requirements_at_every_reward_floor(self):
+        for tier, row in enumerate(MONTHLY_REWARDS, 1):
+            report = dict(zip(('diamonds','hours','days'), row), end='2026-12-30')
+            self.assertEqual(_reward_tier(report), tier)
+            for key in ('diamonds','hours','days'):
+                self.assertLess(_reward_tier({**report,key:report[key]-1}), tier)
+                self.assertIsNone(_reward_tier({**report,key:None}))
+        self.assertIsNone(_reward_tier({**report,'end':None}))
+        self.assertEqual(_reward_tier(dict(diamonds=684600,hours=87.25,days=22,end='2026-12-30')),5)
+
+    def test_reward_card_states(self):
+        with patch('dashboard.creator_stats.text') as labels, patch('dashboard.creator_stats.rounded'), patch('dashboard.creator_stats.rail'):
+            for report, expected in [({},'Awaiting monthly report'),
+                                     (dict(diamonds=0,hours=0,days=0),'NONE YET'),
+                                     (dict(diamonds=5000000,hours=100,days=25),'TIER 10')]:
+                labels.reset_mock()
+                _current_reward(Mock(),dict(report,end='2026-12-30'))
+                values = [c.args[2] for c in labels.call_args_list]
+                self.assertIn(expected,values)
+                self.assertIn('CURRENT REWARD',values)
+                self.assertFalse(any('INCENTIVE' in s or 'Tier 11' in s for s in values))
+
+    def test_seven_verified_points_with_gap_and_zero(self):
+        history = [dict(report_date=f'2026-12-{i:02}',diamonds=v)
+                   for i,v in enumerate([10,20,30,30,None,40,50,60,70,80,90],1)]
+        rows = _reported_days([],7,history,date(2026,12,10))
+        self.assertEqual([r['date'].day for r in rows],[2,3,4,7,8,9,10])
+        self.assertEqual(rows[2]['diamonds'],0)
+        self.assertEqual(_reported_days([],3,history,date(2026,12,10)),rows[-3:])
+        self.assertEqual(_reported_days([],7,[],date(2026,12,31)),[])
+
+    def test_large_totals_fit_without_truncating_digits(self):
+        for value,width,size in [('123,456,789',245,43),('721h 59m',102,19),('1,234,567',102,19)]:
+            with patch('dashboard.creator_stats.text') as label:
+                _number(Mock(),(0,0),value,width,size)
+                self.assertEqual(label.call_args.args[2],value)
+                self.assertLessEqual(text_width(value,label.call_args.args[3],True),width)

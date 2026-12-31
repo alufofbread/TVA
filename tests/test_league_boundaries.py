@@ -71,8 +71,17 @@ class LeagueBoundaryTests(unittest.TestCase):
                                       TrendPoint(date(2027,1,4),999999,44,987)])
                     fields={c.args[1]:c.args[2] for c in labels.call_args_list}
                     self.assertEqual([fields[pos] for pos in [(44,344),(358,356),(470,356),(584,356)]],expected)
-                    self.assertIn('LOCAL REPORT 2026-12-31',fields.values())
-                    self.assertNotIn('LATEST REPORT',fields.values())
+                    self.assertFalse(any(label.startswith('LOCAL ') for label in fields.values()))
+                    self.assertNotIn('LATEST DAY',fields.values())
+
+    def test_fixed_maintenance_and_moving_goal(self):
+        from dashboard.creator_stats import _league_goals
+        for amount, goal in [(0, ('Elite',500000)),(499999, ('Elite',500000)),
+                             (500000, ('Millionaire',1000000)),(1000000, ('Icon',2500000)),
+                             (2500000,None)]:
+            self.assertEqual(_league_goals('Premier',amount),(('Premier',200000),goal))
+        self.assertEqual(_league_goals('Icon',0),(('Icon',2500000),None))
+        self.assertEqual(_league_goals(None,0),(None,None))
 
     def test_cached_award_uses_month_close_only(self):
         from importer import import_spreadsheet

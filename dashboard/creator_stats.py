@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from datetime import date, timedelta
+from report_window import snapshots, daily_value, uk_today
+from dashboard.style import text_width, league_name
+from config import TIER_THRESHOLDS
 from pathlib import Path
 from branding import BRAND_SHORT, LOGO_PATH
 
@@ -13,14 +17,12 @@ from dashboard.style import (
     fit_text,
     format_hours,
     format_int,
-    incentive_label,
     league_color,
     line,
 )
 from dashboard.creator_theme import COLORS, canvas, rounded, text, rail, bloom, diamond
 from dashboard.trends import TrendPoint, load_creator_daily_trends
 from dashboard.league_badges import BADGES, badge_name, draw_badge
-from importer import get_active_incentive_tier
 
 
 ACTIVENESS_LEVELS = [
@@ -45,12 +47,41 @@ def _metric(draw: ImageDraw.ImageDraw, x: int, y: int, w: int, label: str, value
     line(draw, (x + 22, y + 92, x + 54, y + 92), accent, 2)
 
 
-def _status_badge(draw: ImageDraw.ImageDraw, x: int, y: int, status: str, tier: int = 1) -> None:
-    label, color = incentive_label(status, tier)
-    color = COLORS["purple"] if status == "ACHIEVED" else color
-    fill = "#252044" if status == "ACHIEVED" else "#2B0D13" if status == "NOT_ACHIEVABLE" else "#2A2108"
-    rounded(draw, (x, y, x + 126, y + 26), 13, fill, color)
-    text(draw, (x + 63, y + 6), label.upper(), 10, color, True, "ma")
+# Reward Journey, published 1 December 2026. These display-only milestones
+# are independent of the performance tiers and never trigger payments.
+# Each row is diamonds, live hours, valid days.
+MONTHLY_REWARDS = (
+    (50_000, 30, 11), (100_000, 40, 15), (200_000, 60, 18),
+    (300_000, 60, 18), (500_000, 80, 22), (700_000, 80, 22),
+    (1_000_000, 80, 22), (1_600_000, 80, 22),
+    (2_500_000, 100, 25), (5_000_000, 100, 25),
+)
+
+
+def _reward_tier(snapshot):
+    values = tuple(snapshot.get(key) for key in ('diamonds', 'hours', 'days'))
+    if None in values or not snapshot.get('end'):
+        return None
+    return sum(all(actual >= required for actual, required in zip(values, row))
+               for row in MONTHLY_REWARDS)
+
+
+def _current_reward(draw, snapshot):
+    text(draw,(1124,355),"CURRENT REWARD",17,COLORS["text"],True)
+    tier = _reward_tier(snapshot)
+    if tier is None:
+        text(draw,(1124,437),"Awaiting monthly report",17,COLORS["muted"],True)
+        return
+    label = f"TIER {tier}" if tier else "NONE YET"
+    rounded(draw,(1370,349,1494,377),13,"#252044","#7562AB")
+    text(draw,(1432,363),label,13,COLORS["purple"],True,"mm")
+    caption = "Gift or cash" if tier else "First reward"
+    goal = f"Next tier {tier+1}" if tier < len(MONTHLY_REWARDS) else "Top tier reached"
+    text(draw,(1124,388),f"{caption}  ·  {goal}",13,COLORS["subtext"],True,"lm")
+    diamonds, hours, days = MONTHLY_REWARDS[min(tier, len(MONTHLY_REWARDS)-1)]
+    _progress(draw,1124,406,370,"Diamonds",snapshot["diamonds"],diamonds,format_int,COLORS["purple"])
+    _progress(draw,1124,447,370,"Valid days",snapshot["days"],days,str,COLORS["purple"])
+    _progress(draw,1124,488,370,"Live hours",snapshot["hours"],hours,format_hours,COLORS["blue"])
 
 
 def _progress(draw: ImageDraw.ImageDraw, x: int, y: int, w: int, label: str, current: float, target: float, formatter, color: str) -> None:
@@ -192,17 +223,63 @@ def _profile_icon(draw, x, y, kind, color, size=18):
         line(draw, (x-15,y+10,x+15,y+10), color)
 
 
-def _daily_diamonds_chart(draw, points, days=7, history=None, end=None):
-    from dashboard.daily_graph import draw_daily_graph
-    from report_window import calendar_window
-    rows=calendar_window(history or [],days,end=end)
+def _reported_days(points, days, history, end):
+    if days not in (3, 7):
+        raise ValueError("Expected 3 or 7 days")
     if history is None:
-        direct={point.report_date:point.diamonds for point in points}
-        rows=[dict(date=row['date'],diamonds=direct.get(row['date'])) for row in rows]
-    text(draw,(44,499),"DAILY DIAMONDS",13,COLORS["subtext"],True)
-    text(draw,(634,502),f"LAST {days} DAYS / UK",10,COLORS["muted"],True,"ra")
-    draw_daily_graph(draw,rows,(88,539,610,637),small=True)
-    text(draw,(44,686),"0 = verified zero | — = missing report / baseline",10,COLORS["muted"])
+        values = {p.report_date: p.diamonds for p in points}
+    else:
+        totals = snapshots(history, 'diamonds')
+        values = {day: daily_value(totals, day) for day in totals}
+    return [dict(date=day, diamonds=values[day]) for day in sorted(values)
+            if day <= end and values[day] is not None][-days:]
+
+
+def _daily_diamonds_chart(draw, points, days, history, end):
+    from dashboard.daily_graph import draw_daily_graph
+    rows = _reported_days(points, days, history, end)
+    text(draw,(44,508),"DAILY DIAMONDS",13,COLORS["subtext"],True)
+    text(draw,(634,510),f"{len(rows)} OF {days} REPORTED DAYS / UK",10,COLORS["muted"],True,"ra")
+    if rows:
+        draw_daily_graph(draw,rows,(94,547,610,644),small=True)
+    else:
+        text(draw,(340,596),"Awaiting daily reports",17,COLORS["muted"],True,"mm")
+
+
+def _number(draw, xy, value, width, size, anchor="mm"):
+    while size > 9 and text_width(value, size, True) > width:
+        size -= 1
+    text(draw, xy, value, size, COLORS["text"], True, anchor)
+
+
+def _league_goals(current, amount):
+    # Multiple performance tiers can share a badge. Use the first floor only.
+    floors = {}
+    for tier, threshold in sorted(TIER_THRESHOLDS.items()):
+        floors.setdefault(league_name(tier), threshold)
+    if current not in floors:
+        return None, None
+    floor = floors[current]
+    target = next(((name, value) for name, value in floors.items()
+                   if value > floor and (amount is None or value > amount)), None)
+    return (current, floor), target
+
+
+def _goal(draw, x, heading, goal, amount, color, known):
+    rounded(draw,(x,81,x+386,210),14,"#121A31","#364363")
+    text(draw,(x+18,96),heading,12,color,True)
+    if goal is None:
+        title = "Highest league" if known else "Awaiting verification"
+        text(draw,(x+18,136),title,20,COLORS["text"],True)
+        return
+    name, target = goal
+    text(draw,(x+18,132),name,20,COLORS["text"],True,"lm")
+    text(draw,(x+367,133),f"{target:,} diamonds",14,COLORS["subtext"],True,"rm")
+    percent = 0 if amount is None else min(100, 100*amount/target) if target else 100
+    rail(draw,x+18,155,350,8,percent,accent=color)
+    detail = ("Awaiting report" if amount is None else "Maintained" if amount >= target
+              else f"{target-amount:,} diamonds remaining")
+    text(draw,(x+18,184),detail,14,COLORS["subtext"],True,"lm")
 
 
 def render_creator_stats(creator: Creator, total_creators: int, output_path: Path, referrals: list[Referral] | None = None, trend_points: list[TrendPoint] | None = None, *, league_context=None, graph_history=None, graph_days=7, as_of=None, local_report=None) -> Path:
@@ -220,7 +297,8 @@ def render_creator_stats(creator: Creator, total_creators: int, output_path: Pat
     points = [p for p in points if start and end and start <= p.report_date.isoformat() <= end]
     if graph_history is not None:
         graph_history = [row for row in graph_history if end and str(row['report_date']) <= end]
-    local_date = local_report or 'date unavailable'
+    today = date.fromisoformat(as_of) if isinstance(as_of, str) else as_of or uk_today()
+    cutoff = min(today, date.fromisoformat(end)) if end else today
     panel = lambda box: rounded(draw, box, 18, COLORS["panel_alt"], COLORS["border"])
 
     # Identity / current league, following the supplied two-column reference.
@@ -247,7 +325,7 @@ def render_creator_stats(creator: Creator, total_creators: int, output_path: Pat
     text(draw,(44,219),"MONTH TO DATE",20,COLORS["text"],True)
     text(draw,(634,231),f"{start or 'Pending'} - {end or 'awaiting sync'}",12,COLORS["muted"],True,"rm")
     text(draw,(47,288),"TOTAL DIAMONDS",11,COLORS["muted"],True)
-    text(draw,(44,344),fit_text(format_int(amount) if amount is not None else "Pending",263,54,True),54,COLORS["text"],True,"lm")
+    _number(draw,(44,344),format_int(amount) if amount is not None else "Pending",245,43,"lm")
     text(draw,(47,390),f"PERFORMANCE TIER {performance}" if performance else "AWAITING REPORT",10,COLORS["purple"],True,"lm")
     for x,value,label,kind,color in (
         (358,format_hours(snapshot['hours']) if snapshot.get('hours') is not None else '--',"LIVE HOURS","hours",COLORS["blue"]),
@@ -256,51 +334,47 @@ def render_creator_stats(creator: Creator, total_creators: int, output_path: Pat
     ):
         line(draw,(x-57,278,x-57,410),"#2B3049")
         _profile_icon(draw,x,299,kind,color,15)
-        text(draw,(x,356),fit_text(value,105,23,True),23,COLORS["text"],True,"mm")
+        _number(draw,(x,356),value,102,19)
         text(draw,(x,391),label,10,COLORS["muted"],True,"mm")
-    line(draw,(44,430,638,430),"#2D3049")
+    rounded(draw,(34,421,648,494),12,"#192341","#384C78")
+    line(draw,(176,432,176,483),"#485981",2)
     if points:
         latest=max(points,key=lambda point:point.report_date)
-        text(draw,(44,451),"LATEST REPORT",10,COLORS["purple"],True)
-        text(draw,(44,474),latest.report_date.strftime("%d %b").upper(),11,COLORS["muted"],False,"lm")
-        for x,value,label in ((225,format_int(latest.diamonds),"DIAMONDS"),(383,format_hours(latest.hours),"LIVE HOURS"),(552,f"{latest.new_followers:+,}","FOLLOWERS")):
-            text(draw,(x,450),value,20,COLORS["text"],True,"mm")
+        title = "YESTERDAY" if latest.report_date == today - timedelta(days=1) else "LATEST DAY"
+        text(draw,(50,440),title,13,COLORS["blue"],True)
+        text(draw,(50,474),latest.report_date.strftime("%d %b").upper(),11,COLORS["muted"],False,"lm")
+        for x,value,label in ((251,format_int(latest.diamonds),"DIAMONDS"),(400,format_hours(latest.hours),"LIVE HOURS"),(552,f"{latest.new_followers:+,}","FOLLOWERS")):
+            _number(draw,(x,447),value,138,19)
             text(draw,(x,477),label,9,COLORS["muted"],True,"mm")
     else:
         text(draw,(44,458),"Daily performance appears when reports are available.",14,COLORS["muted"])
-    _daily_diamonds_chart(draw,points,graph_days,graph_history,as_of)
+    _daily_diamonds_chart(draw,points,graph_days,graph_history,cutoff)
 
     # Current award and current-month projection use published website rules.
     panel((682,20,1520,316))
     text(draw,(708,43),"LEAGUE JOURNEY",22,COLORS["text"],True)
     period = f"{snapshot.get('start') or 'Pending'}  -  {snapshot.get('end') or 'awaiting report'}"
     text(draw,(1494,55),period,13,COLORS["muted"],True,"rm")
-    rounded(draw,(706,88,1496,247),16,"#101529","#3D3458")
-    # The synced MTD projection is independent of the previous month's badge.
+    maintain, upgrade = _league_goals(current_name, amount)
+    _goal(draw,706,"MAINTAIN",maintain,amount,COLORS["green"],bool(maintain))
+    _goal(draw,1110,"RANK UP",upgrade,amount,COLORS["purple"],bool(maintain))
     projected = snapshot.get('projected') if amount is not None else None
     if projected and badge_name(projected) in BADGES:
-        draw_badge(image, badge_name(projected), (729,96,859,182))
-    text(draw,(875,117),"PROJECTED NEXT MONTH",12,COLORS['muted'],True)
-    text(draw,(875,149),projected or 'Awaiting report',20,COLORS['purple'],True)
-    text(draw,(1130,117),"NEXT LEAGUE",12,COLORS['muted'],True)
-    goal = snapshot.get('next') or ('Highest league' if snapshot.get('projected') else 'Pending')
-    text(draw,(1130,151),goal,22,COLORS['text'],True)
-    pct = snapshot.get('percent')
-    if pct is not None:
-        rounded(draw,(733,190,1469,201),5,"#303352")
-        if pct > 0:
-            rounded(draw,(733,190,733+max(2,int(736*pct/100)),201),2,COLORS['purple'])
-        detail = (f"{format_int(snapshot['remaining'])} diamonds remaining to {format_int(snapshot['threshold'])}"
-                  if snapshot.get('next') else "Highest league reached")
-        text(draw,(733,211),f"{pct}%   -   {detail}",14,COLORS['subtext'],True)
-    status = {'confirmed':'Confirmed', 'starting':'Starting league',
-              'carried':'Last verified league - previous report pending'}.get(snapshot.get('state'),'Awaiting verification')
-    text(draw,(710,277),f"{status}  {snapshot.get('source_end') or ''}",13,COLORS['muted'])
+        draw_badge(image,badge_name(projected),(706,218,836,307))
+    text(draw,(851,236),"PROJECTED NEXT MONTH",12,COLORS['muted'],True)
+    projection = projected or "Awaiting report"
+    if projected and performance:
+        projection += f"  ·  Tier {performance}"
+    text(draw,(851,260),projection,19,COLORS['purple'],True)
+    status = {'confirmed':'Current league confirmed', 'starting':'Starting league',
+              'carried':'Previous close pending'}.get(snapshot.get('state'),'Awaiting verification')
+    text(draw,(1494,248),status,12,COLORS['muted'],True,'rm')
+    text(draw,(1494,273),snapshot.get('source_end') or '',13,COLORS['subtext'],True,'rm')
 
-    # Activity and real incentive requirements replace unavailable streak data.
+    # Activity and monthly rewards are independent.
     panel((682,334,1084,537))
     text(draw,(706,354),"ACTIVENESS",17,COLORS["text"],True)
-    text(draw,(1060,364),f"LOCAL {local_date}",10,COLORS["muted"],True,"rm")
+
     level=_activeness_level(creator)
     bloom(draw,(708,397,821,510),COLORS["blue"],50,15)
     draw.ellipse((710*2,393*2,830*2,513*2),outline="#303352",width=10)
@@ -317,13 +391,7 @@ def render_creator_stats(creator: Creator, total_creators: int, output_path: Pat
     rail(draw,853,513,204,6,min(100,creator.hours/hours*100),accent=COLORS["blue"])
 
     panel((1100,334,1520,537))
-    text(draw,(1124,355),"INCENTIVE",17,COLORS["text"],True)
-    text(draw,(1124,382),f"LOCAL REPORT {local_date}",10,COLORS["muted"],True)
-    incentive=get_active_incentive_tier(creator.diamonds,creator.days,creator.hours)
-    _status_badge(draw,1370,351,creator.incentive_status,int(incentive.get("tier",1)))
-    _progress(draw,1124,400,370,"Diamonds",creator.diamonds,incentive["diamonds"],format_int,COLORS["purple"])
-    _progress(draw,1124,443,370,"Days",creator.days,incentive["days"],lambda v:str(int(v)),COLORS["purple"])
-    _progress(draw,1124,486,370,"Hours",creator.hours,incentive["hours"],lambda v:f"{int(round(v))}h",COLORS["blue"])
+    _current_reward(draw, snapshot)
 
     panel((682,555,1520,700))
     text(draw,(706,573),"PERSONAL BESTS",17,COLORS["text"],True)
