@@ -31,6 +31,31 @@ class LeagueBoundaryTests(unittest.TestCase):
                     self.assertGreater(path.stat().st_size,1000)
             self.assertEqual(creator.tier,1)
 
+    def test_synced_metrics_do_not_mix_with_local_reports(self):
+        from unittest.mock import patch
+        from dashboard.style import format_hours, text
+        from dashboard.trends import TrendPoint
+        from datetime import date
+        creator=Creator('fixture','example.creator',999999,44,18,0,987,1,2,'ACHIEVED','','','','')
+        cases=[
+            (dict(start='2027-01-01',end=None),['Pending','--','--','--']),
+            (dict(start='2027-01-01',end='2027-01-03',diamonds=12345,hours=2.5,days=2,new_followers=765),
+             ['12,345',format_hours(2.5),'2','765']),
+            (dict(start='2027-01-01',end='2027-01-01',diamonds=0,hours=0,days=0,new_followers=0),
+             ['0',format_hours(0),'0','0']),
+        ]
+        with TemporaryDirectory() as folder:
+            for snapshot,expected in cases:
+                with patch('dashboard.creator_stats.text',wraps=text) as labels:
+                    render_creator_stats(creator,1,Path(folder)/'sync.png',league_context=snapshot,
+                        local_report='2026-12-31',as_of='2027-01-04',
+                        trend_points=[TrendPoint(date(2026,12,31),999999,44,987),
+                                      TrendPoint(date(2027,1,4),999999,44,987)])
+                    fields={c.args[1]:c.args[2] for c in labels.call_args_list}
+                    self.assertEqual([fields[pos] for pos in [(44,344),(358,356),(470,356),(584,356)]],expected)
+                    self.assertIn('LOCAL REPORT 2026-12-31',fields.values())
+                    self.assertNotIn('LATEST REPORT',fields.values())
+
     def test_cached_award_uses_month_close_only(self):
         from importer import import_spreadsheet
         from database import Database

@@ -205,7 +205,7 @@ def _daily_diamonds_chart(draw, points, days=7, history=None, end=None):
     text(draw,(44,686),"0 = verified zero | — = missing report / baseline",10,COLORS["muted"])
 
 
-def render_creator_stats(creator: Creator, total_creators: int, output_path: Path, referrals: list[Referral] | None = None, trend_points: list[TrendPoint] | None = None, *, league_context=None, graph_history=None, graph_days=7, as_of=None) -> Path:
+def render_creator_stats(creator: Creator, total_creators: int, output_path: Path, referrals: list[Referral] | None = None, trend_points: list[TrendPoint] | None = None, *, league_context=None, graph_history=None, graph_days=7, as_of=None, local_report=None) -> Path:
     # Referrals are intentionally hidden on this profile. Keep the argument and
     # referral renderers above so tracking, rewards, and existing callers survive.
     image, draw = canvas(1540, 720)
@@ -215,6 +215,12 @@ def render_creator_stats(creator: Creator, total_creators: int, output_path: Pat
     amount = snapshot.get('diamonds')
     performance = snapshot.get('performance_tier')
     points = load_creator_daily_trends(creator) if trend_points is None else trend_points
+    start, end = snapshot.get('start'), snapshot.get('end')
+    # Do not let a queued local import leak into the website reporting period.
+    points = [p for p in points if start and end and start <= p.report_date.isoformat() <= end]
+    if graph_history is not None:
+        graph_history = [row for row in graph_history if end and str(row['report_date']) <= end]
+    local_date = local_report or 'date unavailable'
     panel = lambda box: rounded(draw, box, 18, COLORS["panel_alt"], COLORS["border"])
 
     # Identity / current league, following the supplied two-column reference.
@@ -239,13 +245,14 @@ def render_creator_stats(creator: Creator, total_creators: int, output_path: Pat
     # Month-to-date: one large diamond total, with secondary metrics beside it.
     panel((20,197,662,700))
     text(draw,(44,219),"MONTH TO DATE",20,COLORS["text"],True)
+    text(draw,(634,231),f"{start or 'Pending'} - {end or 'awaiting sync'}",12,COLORS["muted"],True,"rm")
     text(draw,(47,288),"TOTAL DIAMONDS",11,COLORS["muted"],True)
     text(draw,(44,344),fit_text(format_int(amount) if amount is not None else "Pending",263,54,True),54,COLORS["text"],True,"lm")
     text(draw,(47,390),f"PERFORMANCE TIER {performance}" if performance else "AWAITING REPORT",10,COLORS["purple"],True,"lm")
     for x,value,label,kind,color in (
-        (358,format_hours(creator.hours),"LIVE HOURS","hours",COLORS["blue"]),
-        (470,str(creator.days),"VALID DAYS","days",COLORS["purple"]),
-        (584,format_int(creator.new_followers),"FOLLOWERS","followers","#D397D6"),
+        (358,format_hours(snapshot['hours']) if snapshot.get('hours') is not None else '--',"LIVE HOURS","hours",COLORS["blue"]),
+        (470,str(snapshot['days']) if snapshot.get('days') is not None else '--',"VALID DAYS","days",COLORS["purple"]),
+        (584,format_int(snapshot['new_followers']) if snapshot.get('new_followers') is not None else '--',"FOLLOWERS","followers","#D397D6"),
     ):
         line(draw,(x-57,278,x-57,410),"#2B3049")
         _profile_icon(draw,x,299,kind,color,15)
@@ -289,6 +296,7 @@ def render_creator_stats(creator: Creator, total_creators: int, output_path: Pat
     # Activity and real incentive requirements replace unavailable streak data.
     panel((682,334,1084,537))
     text(draw,(706,354),"ACTIVENESS",17,COLORS["text"],True)
+    text(draw,(1060,364),f"LOCAL {local_date}",10,COLORS["muted"],True,"rm")
     level=_activeness_level(creator)
     bloom(draw,(708,397,821,510),COLORS["blue"],50,15)
     draw.ellipse((710*2,393*2,830*2,513*2),outline="#303352",width=10)
@@ -306,6 +314,7 @@ def render_creator_stats(creator: Creator, total_creators: int, output_path: Pat
 
     panel((1100,334,1520,537))
     text(draw,(1124,355),"INCENTIVE",17,COLORS["text"],True)
+    text(draw,(1124,382),f"LOCAL REPORT {local_date}",10,COLORS["muted"],True)
     incentive=get_active_incentive_tier(creator.diamonds,creator.days,creator.hours)
     _status_badge(draw,1370,351,creator.incentive_status,int(incentive.get("tier",1)))
     _progress(draw,1124,400,370,"Diamonds",creator.diamonds,incentive["diamonds"],format_int,COLORS["purple"])
@@ -314,7 +323,7 @@ def render_creator_stats(creator: Creator, total_creators: int, output_path: Pat
 
     panel((682,555,1520,700))
     text(draw,(706,573),"PERSONAL BESTS",17,COLORS["text"],True)
-    text(draw,(1494,583),"THIS MONTH",10,COLORS["muted"],True,"rm")
+    text(draw,(1494,583),f"THROUGH {end}" if end else "AWAITING SYNC",10,COLORS["muted"],True,"rm")
     if points:
         for x,metric,label,kind,color,formatter in (
             (732,"diamonds","BEST DIAMOND DAY","diamonds",COLORS["purple"],format_int),
