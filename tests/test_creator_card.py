@@ -29,7 +29,30 @@ class CardTests(TestCase):
                 values = [c.args[2] for c in labels.call_args_list]
                 self.assertIn(expected,values)
                 self.assertIn('CURRENT REWARD',values)
-                self.assertFalse(any('INCENTIVE' in s or 'Tier 11' in s for s in values))
+                self.assertFalse(any('cash' in s.lower() or 'INCENTIVE' in s or 'TIER 11' in s.upper() for s in values))
+
+    def test_current_gift_matches_each_earned_tier(self):
+        from dashboard.creator_stats import _gift_image
+        from dashboard.creator_theme import canvas
+        for tier, (diamonds, hours, days) in enumerate(MONTHLY_REWARDS, 1):
+            with self.subTest(tier=tier):
+                report = dict(diamonds=diamonds,hours=hours,days=days,end='2026-12-30')
+                image, draw = canvas(1540,720)
+                with patch('dashboard.creator_stats._gift_image', wraps=_gift_image) as gift:
+                    _current_reward(draw,report)
+                    gift.assert_called_once_with(tier)
+                tile = _gift_image(tier)
+                self.assertGreater(max(tile.convert('L').getdata()), 150)
+                self.assertLessEqual(tile.width,224)
+                self.assertLessEqual(tile.height,196)
+                self.assertEqual(image.getpixel((2356,874))[:3],
+                                 tile.getpixel((tile.width//2,tile.height//2)))
+
+    def test_no_unearned_gift(self):
+        with patch('dashboard.creator_stats._gift_image') as gift, patch('dashboard.creator_stats.text'), patch('dashboard.creator_stats.rounded'), patch('dashboard.creator_stats.rail'):
+            _current_reward(Mock(),{})
+            _current_reward(Mock(),dict(diamonds=0,hours=0,days=0,end='2026-12-30'))
+            gift.assert_not_called()
 
     def test_seven_verified_points_with_gap_and_zero(self):
         history = [dict(report_date=f'2026-12-{i:02}',diamonds=v)

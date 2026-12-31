@@ -7,7 +7,8 @@ from config import TIER_THRESHOLDS
 from pathlib import Path
 from branding import BRAND_SHORT, LOGO_PATH
 
-from PIL import ImageDraw
+from functools import lru_cache
+from PIL import Image, ImageDraw, ImageOps
 
 from database import Creator, Referral, next_referral_reward, referral_reward_for_diamonds
 from dashboard.style import (
@@ -66,30 +67,49 @@ def _reward_tier(snapshot):
                for row in MONTHLY_REWARDS)
 
 
+@lru_cache(maxsize=10)
+def _gift_image(tier):
+    """Ten gift illustrations in chart order, five per row."""
+    if not 1 <= tier <= len(MONTHLY_REWARDS):
+        raise ValueError("Unknown reward tier")
+    row, col = divmod(tier - 1, 5)
+    with Image.open(Path(__file__).parent / "assets" / "reward-gifts.png") as sheet:
+        w, h = sheet.width // 5, sheet.height // 2
+        tile = sheet.crop((col*w, row*h, (col+1)*w, (row+1)*h))
+    return ImageOps.contain(tile.convert("RGB"), (224, 196), Image.Resampling.LANCZOS)
+
+
 def _current_reward(draw, snapshot):
-    text(draw,(1124,355),"CURRENT REWARD",17,COLORS["text"],True)
+    text(draw,(1120,352),"CURRENT REWARD",17,COLORS["text"],True)
     tier = _reward_tier(snapshot)
     if tier is None:
         text(draw,(1124,437),"Awaiting monthly report",17,COLORS["muted"],True)
         return
     label = f"TIER {tier}" if tier else "NONE YET"
-    rounded(draw,(1370,349,1494,377),13,"#252044","#7562AB")
-    text(draw,(1432,363),label,13,COLORS["purple"],True,"mm")
-    caption = "Gift or cash" if tier else "First reward"
-    goal = f"Next tier {tier+1}" if tier < len(MONTHLY_REWARDS) else "Top tier reached"
-    text(draw,(1124,388),f"{caption}  ·  {goal}",13,COLORS["subtext"],True,"lm")
+    rounded(draw,(1118,383,1238,521),13,"#201B3C","#554889")
+    if tier:
+        try:
+            gift = _gift_image(tier)
+            mask = Image.new("L", gift.size)
+            ImageDraw.Draw(mask).rounded_rectangle((0,0,gift.width-1,gift.height-1),18,fill=255)
+            draw._image.paste(gift,(2356-gift.width//2,874-gift.height//2),mask)
+        except OSError:
+            text(draw,(1178,437),"Gift",17,COLORS["text"],True,"mm")
+    else:
+        text(draw,(1178,437),"No gift yet",14,COLORS["muted"],True,"mm")
+    text(draw,(1178,503),label,14,COLORS["purple"],True,"mm")
+    goal = f"NEXT TIER {tier+1}" if tier < len(MONTHLY_REWARDS) else "TOP TIER REACHED"
+    text(draw,(1498,363),goal,12,COLORS["purple"],True,"rm")
     diamonds, hours, days = MONTHLY_REWARDS[min(tier, len(MONTHLY_REWARDS)-1)]
-    _progress(draw,1124,406,370,"Diamonds",snapshot["diamonds"],diamonds,format_int,COLORS["purple"])
-    _progress(draw,1124,447,370,"Valid days",snapshot["days"],days,str,COLORS["purple"])
-    _progress(draw,1124,488,370,"Live hours",snapshot["hours"],hours,format_hours,COLORS["blue"])
-
-
-def _progress(draw: ImageDraw.ImageDraw, x: int, y: int, w: int, label: str, current: float, target: float, formatter, color: str) -> None:
-    pct = 100 if target <= 0 else max(0, min(100, current / target * 100))
-    text(draw, (x, y + 8), label.upper(), 12, COLORS["muted"], True, "lm")
-    value = f"{formatter(current)} / {formatter(target)}"
-    text(draw, (x + w, y + 8), value, 14, COLORS["subtext"], False, "rm")
-    rail(draw, x, y + 24, w, 7, pct, accent=color)
+    for y, name, value, accent in (
+        (386, "Diamonds", (snapshot["diamonds"], diamonds, format_int), "purple"),
+        (435, "Valid days", (snapshot["days"], days, str), "purple"),
+        (484, "Live hours", (snapshot["hours"], hours, format_hours), "blue"),
+    ):
+        current, target, formatter = value
+        text(draw,(1256,y+8),name.upper(),11,COLORS["muted"],True,"lm")
+        _number(draw,(1498,y+8),f"{formatter(current)} / {formatter(target)}",158,13,"rm")
+        rail(draw,1256,y+25,242,7,min(100,current/target*100),accent=COLORS[accent])
 
 
 def _activeness_level(creator: Creator) -> int:
