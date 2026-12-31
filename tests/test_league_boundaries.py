@@ -71,8 +71,8 @@ class LeagueBoundaryTests(unittest.TestCase):
                                       TrendPoint(date(2027,1,4),999999,44,987)])
                     fields={c.args[1]:c.args[2] for c in labels.call_args_list}
                     self.assertEqual([fields[pos] for pos in [(44,344),(358,356),(470,356),(584,356)]],expected)
-                    self.assertIn('LOCAL REPORT 2026-12-31',fields.values())
-                    self.assertNotIn('LATEST REPORT',fields.values())
+                    self.assertFalse(any(label.startswith('LOCAL ') for label in fields.values()))
+                    self.assertNotIn('LATEST DAY',fields.values())
 
     def test_cached_award_uses_month_close_only(self):
         from importer import import_spreadsheet
