@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from report_window import snapshots, daily_value, uk_today
-from dashboard.style import text_width
+from dashboard.style import text_width, league_name
+from config import TIER_THRESHOLDS
 from pathlib import Path
 from branding import BRAND_SHORT, LOGO_PATH
 
@@ -224,6 +225,36 @@ def _number(draw, xy, value, width, size, anchor="mm"):
     text(draw, xy, value, size, COLORS["text"], True, anchor)
 
 
+def _league_goals(current, amount):
+    # Multiple performance tiers can share a badge. Use the first floor only.
+    floors = {}
+    for tier, threshold in sorted(TIER_THRESHOLDS.items()):
+        floors.setdefault(league_name(tier), threshold)
+    if current not in floors:
+        return None, None
+    floor = floors[current]
+    target = next(((name, value) for name, value in floors.items()
+                   if value > floor and (amount is None or value > amount)), None)
+    return (current, floor), target
+
+
+def _goal(draw, x, heading, goal, amount, color, known):
+    rounded(draw,(x,81,x+386,210),14,"#121A31","#364363")
+    text(draw,(x+18,96),heading,12,color,True)
+    if goal is None:
+        title = "Highest league" if known else "Awaiting verification"
+        text(draw,(x+18,136),title,20,COLORS["text"],True)
+        return
+    name, target = goal
+    text(draw,(x+18,132),name,20,COLORS["text"],True,"lm")
+    text(draw,(x+367,133),f"{target:,} diamonds",14,COLORS["subtext"],True,"rm")
+    percent = 0 if amount is None else min(100, 100*amount/target) if target else 100
+    rail(draw,x+18,155,350,8,percent,accent=color)
+    detail = ("Awaiting report" if amount is None else "Maintained" if amount >= target
+              else f"{target-amount:,} diamonds remaining")
+    text(draw,(x+18,184),detail,14,COLORS["subtext"],True,"lm")
+
+
 def render_creator_stats(creator: Creator, total_creators: int, output_path: Path, referrals: list[Referral] | None = None, trend_points: list[TrendPoint] | None = None, *, league_context=None, graph_history=None, graph_days=7, as_of=None, local_report=None) -> Path:
     # Referrals are intentionally hidden on this profile. Keep the argument and
     # referral renderers above so tracking, rewards, and existing callers survive.
@@ -297,27 +328,21 @@ def render_creator_stats(creator: Creator, total_creators: int, output_path: Pat
     text(draw,(708,43),"LEAGUE JOURNEY",22,COLORS["text"],True)
     period = f"{snapshot.get('start') or 'Pending'}  -  {snapshot.get('end') or 'awaiting report'}"
     text(draw,(1494,55),period,13,COLORS["muted"],True,"rm")
-    rounded(draw,(706,88,1496,247),16,"#101529","#3D3458")
-    # The synced MTD projection is independent of the previous month's badge.
+    maintain, upgrade = _league_goals(current_name, amount)
+    _goal(draw,706,"MAINTAIN",maintain,amount,COLORS["green"],bool(maintain))
+    _goal(draw,1110,"RANK UP",upgrade,amount,COLORS["purple"],bool(maintain))
     projected = snapshot.get('projected') if amount is not None else None
     if projected and badge_name(projected) in BADGES:
-        draw_badge(image, badge_name(projected), (729,96,859,182))
-    text(draw,(875,117),"PROJECTED NEXT MONTH",12,COLORS['muted'],True)
-    text(draw,(875,149),projected or 'Awaiting report',20,COLORS['purple'],True)
-    text(draw,(1130,117),"NEXT LEAGUE",12,COLORS['muted'],True)
-    goal = snapshot.get('next') or ('Highest league' if snapshot.get('projected') else 'Pending')
-    text(draw,(1130,151),goal,22,COLORS['text'],True)
-    pct = snapshot.get('percent')
-    if pct is not None:
-        rounded(draw,(733,190,1469,201),5,"#303352")
-        if pct > 0:
-            rounded(draw,(733,190,733+max(2,int(736*pct/100)),201),2,COLORS['purple'])
-        detail = (f"{format_int(snapshot['remaining'])} diamonds remaining to {format_int(snapshot['threshold'])}"
-                  if snapshot.get('next') else "Highest league reached")
-        text(draw,(733,211),f"{pct}%   -   {detail}",14,COLORS['subtext'],True)
+        draw_badge(image,badge_name(projected),(706,218,836,307))
+    text(draw,(851,236),"PROJECTED NEXT MONTH",12,COLORS['muted'],True)
+    projection = projected or "Awaiting report"
+    if projected and performance:
+        projection += f"  ·  Tier {performance}"
+    text(draw,(851,260),projection,19,COLORS['purple'],True)
     status = {'confirmed':'Confirmed', 'starting':'Starting league',
               'carried':'Last verified league - previous report pending'}.get(snapshot.get('state'),'Awaiting verification')
-    text(draw,(710,277),f"{status}  {snapshot.get('source_end') or ''}",13,COLORS['muted'])
+    text(draw,(1494,248),status,12,COLORS['muted'],True,'rm')
+    text(draw,(1494,273),snapshot.get('source_end') or '',13,COLORS['subtext'],True,'rm')
 
     # Activity and real incentive requirements replace unavailable streak data.
     panel((682,334,1084,537))
