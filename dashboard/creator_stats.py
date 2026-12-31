@@ -19,7 +19,7 @@ from dashboard.style import (
 )
 from dashboard.creator_theme import COLORS, canvas, rounded, text, rail, bloom, diamond
 from dashboard.trends import TrendPoint, load_creator_daily_trends
-from dashboard.league_badges import badge_name, draw_badge
+from dashboard.league_badges import BADGES, badge_name, draw_badge
 from importer import get_active_incentive_tier
 
 
@@ -236,7 +236,7 @@ def render_creator_stats(creator: Creator, total_creators: int, output_path: Pat
     text(draw,(174,143),f"Rank #{creator.rank} of {total_creators}",16,COLORS["subtext"],True,"lm")
     rounded(draw,(486,39,642,161),14,"#15162E","#514675")
     text(draw,(564,55),"CURRENT LEAGUE",10,COLORS["muted"],True,"ma")
-    if current_name and badge_name(current_name) in ('rising','star','premier','elite','millionaire','icon'):
+    if current_name and badge_name(current_name) in BADGES:
         draw_badge(image,badge_name(current_name),(500,69,628,143))
     else:
         text(draw,(564,106),'AWAITING DATA',12,COLORS['muted'],True,'mm')
@@ -276,8 +276,12 @@ def render_creator_stats(creator: Creator, total_creators: int, output_path: Pat
     period = f"{snapshot.get('start') or 'Pending'}  -  {snapshot.get('end') or 'awaiting report'}"
     text(draw,(1494,55),period,13,COLORS["muted"],True,"rm")
     rounded(draw,(706,88,1496,247),16,"#101529","#3D3458")
-    text(draw,(733,117),"PROJECTED NEXT MONTH",12,COLORS['muted'],True)
-    text(draw,(733,151),snapshot.get('projected') or 'Awaiting report',25,COLORS['purple'],True)
+    # The synced MTD projection is independent of the previous month's badge.
+    projected = snapshot.get('projected') if amount is not None else None
+    if projected and badge_name(projected) in BADGES:
+        draw_badge(image, badge_name(projected), (729,96,859,182))
+    text(draw,(875,117),"PROJECTED NEXT MONTH",12,COLORS['muted'],True)
+    text(draw,(875,149),projected or 'Awaiting report',20,COLORS['purple'],True)
     text(draw,(1130,117),"NEXT LEAGUE",12,COLORS['muted'],True)
     goal = snapshot.get('next') or ('Highest league' if snapshot.get('projected') else 'Pending')
     text(draw,(1130,151),goal,22,COLORS['text'],True)

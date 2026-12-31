@@ -23,13 +23,31 @@ class LeagueBoundaryTests(unittest.TestCase):
                 with patch('dashboard.creator_stats.draw_badge',wraps=draw_badge) as badge, \
                      patch('dashboard.creator_stats.text',wraps=text) as labels:
                     render_creator_stats(creator,10,path,trend_points=[],league_context=snapshot)
-                    badge.assert_called_once()
-                    self.assertEqual(badge.call_args.args[1],name.lower())
+                    self.assertEqual([call.args[1] for call in badge.call_args_list],
+                                     [name.lower(), 'millionaire'])
+                    self.assertLess(badge.call_args_list[0].args[2][2], badge.call_args_list[1].args[2][0])
                     strings=[call.args[2] for call in labels.call_args_list]
                     self.assertIn('PERFORMANCE TIER 7',strings)
                     self.assertTrue(any('1,500,000 diamonds remaining' in label for label in strings))
                     self.assertGreater(path.stat().st_size,1000)
             self.assertEqual(creator.tier,1)
+
+    def test_projection_artwork_and_missing_reports(self):
+        from unittest.mock import patch
+        from dashboard.league_badges import draw_badge
+        creator = Creator('fixture','example.creator',5000000,40,15,0,100,1,2,'ACHIEVED','','','','')
+        cases = [('Premier',0,'Rising'),('Rising',100000,'Star'),('Star',300000,'Premier'),
+                 ('Premier',500000,'Elite'),('Elite',1000000,'Millionaire'),
+                 ('Millionaire',2500000,'Icon'),('Icon',None,None),
+                 ('Rising',None,None),(None,300000,'Premier'),(None,None,None)]
+        with TemporaryDirectory() as folder:
+            for current,amount,projected in cases:
+                with self.subTest(current=current,amount=amount), patch(
+                        'dashboard.creator_stats.draw_badge',wraps=draw_badge) as badge:
+                    render_creator_stats(creator,10,Path(folder)/'test.png',trend_points=[],
+                        league_context=dict(name=current,diamonds=amount,projected=projected))
+                    self.assertEqual([c.args[1] for c in badge.call_args_list],
+                                     [n.lower() for n in (current,projected) if n])
 
     def test_synced_metrics_do_not_mix_with_local_reports(self):
         from unittest.mock import patch
