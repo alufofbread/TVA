@@ -387,7 +387,7 @@ def render_creator_stats(creator: Creator, total_creators: int, output_path: Pat
     if projected and performance:
         projection += f"  ·  Tier {performance}"
     text(draw,(798,293),projection,16,COLORS['purple'],True,'lm')
-    status = {'confirmed':'Current league confirmed', 'starting':'Starting league',
+    status = {'archived':'League at import', 'confirmed':'Current league confirmed', 'starting':'Starting league',
               'carried':'Previous close pending'}.get(snapshot.get('state'),'Awaiting verification')
     text(draw,(1494,273),status,12,COLORS['muted'],True,'rm')
     text(draw,(1494,294),snapshot.get('source_end') or '',13,COLORS['subtext'],True,'rm')
