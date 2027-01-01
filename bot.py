@@ -23,7 +23,8 @@ from dashboard.creator_stats import render_creator_stats
 from dashboard.leaderboard import render_leaderboard
 from dashboard.referrals import render_all_referrals
 from dashboard.trends import load_creator_daily_trends
-from website_statistics import context as statistics_context, creator_context, calendar_league
+from website_statistics import context as statistics_context, creator_context
+from dashboard.report_card import imported_card
 from database import Database
 from importer import ImportErrorWithContext, import_spreadsheet
 from config import CHANNEL_PURPOSES, MAX_REPORT_BYTES
@@ -201,12 +202,18 @@ async def render_creator_dashboard_files(creator_id: str, graph_days: int = 7) -
     output_path = DATA_DIR / f"acn-stats-{safe_id}.png"
     referrals = bot.database.get_referrals_for_referrer(creator.creator_id)
     points = await asyncio.to_thread(load_creator_daily_trends, creator, database=bot.database)
-    latest=bot.database.latest_import()
-    contract=await statistics_context(latest['report_date']) if latest else None
-    verified=creator_context(contract,creator.creator_id)
-    history=verified['history'] if verified else bot.database.creator_history(creator.creator_id)
+    latest = bot.database.latest_import()
+    local = bot.database.creator_history(creator.creator_id)
+    report_date = latest['report_date'] if latest else local[-1]['report_date'] if local else None
+    if not report_date:
+        return None
+    verified = creator_context(await statistics_context(report_date), creator.creator_id)
+    snapshot = imported_card(creator, report_date, verified, local)
+    history = (verified or {}).get('history') or []
+    if not any(row['report_date'] == report_date for row in history):
+        history = local
     await asyncio.to_thread(render_creator_stats, creator, len(creators), output_path, referrals, points,
-        league_context=await calendar_league(creator.creator_id),graph_history=history,graph_days=graph_days)
+        league_context=snapshot, graph_history=history or None, graph_days=graph_days)
     return output_path, creator.creator_name
 
 
