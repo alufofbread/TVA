@@ -599,8 +599,11 @@ async def stats_yesterday_command(interaction: discord.Interaction, creator_name
             return
         caption = (f"Stats through {actual:%d %b %Y} (UK)" if actual == target else
                    f"No report for {target:%d %b %Y}. Showing the latest saved report through {actual:%d %b %Y} (UK).")
-        with discord.File(path, filename=f"stats-{actual}.png") as card:
+        card = discord.File(path, filename=f"stats-{actual}.png")
+        try:
             await interaction.followup.send(caption, file=card, ephemeral=True)
+        finally:
+            card.close()
 
 
 @stats_yesterday_command.autocomplete("creator_name")

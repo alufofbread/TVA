@@ -45,3 +45,24 @@ class ReplayTests(TestCase):
             self.assertEqual(render_yesterday(db,'demo',date(2026,12,30),path),date(2026,12,30))
             self.assertTrue(path.read_bytes().startswith(b'\x89PNG'))
             self.assertEqual(before,db.creator_history('demo'))
+
+    def test_private_discord_attachment_and_fallback_date(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, Mock
+        import bot
+        interaction = SimpleNamespace(response=AsyncMock(), followup=AsyncMock())
+        db = Mock()
+        db.get_creators.return_value = [SimpleNamespace(creator_id="demo", creator_name="demo")]
+        def fake_render(database, creator_id, target, path, days):
+            path.write_bytes(b"test attachment")
+            return date(2026,12,30)
+        with patch.object(bot.bot, "database", db), patch.object(bot, "render_yesterday", fake_render), \
+             patch.object(bot, "yesterday", return_value=date(2026,12,31)):
+            asyncio.run(bot.stats_yesterday_command.callback(interaction, "demo"))
+        sent = interaction.followup.send.await_args
+        self.assertTrue(sent.kwargs["ephemeral"])
+        self.assertIn("31 Dec 2026",sent.args[0])
+        self.assertIn("30 Dec 2026",sent.args[0])
+        self.assertEqual(sent.kwargs["file"].filename, "stats-2026-12-30.png")
+        self.assertTrue(sent.kwargs["file"].fp.closed)
