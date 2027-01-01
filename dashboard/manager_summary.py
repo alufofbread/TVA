@@ -112,7 +112,7 @@ def icon(image,draw,x,y,kind):
     image.paste(color,(0,0),glow);image.paste(color,(0,0),mask)
 
 
-def progress_bar(image,draw,box,value):
+def progress_bar(image,draw,box,value,caption=None):
     x,y,right,bottom=box;width=(right-x)*2;height=(bottom-y)*2
     rounded(draw,box,8,'#1B1B2B','#343244')
     amount=round(max(0,min(1,value or 0))*(width-4))
@@ -125,11 +125,20 @@ def progress_bar(image,draw,box,value):
         glow=glow.filter(ImageFilter.GaussianBlur(18)).point(lambda alpha:round(alpha*.27))
         pink=Image.new('RGB',image.size,'#D82791');image.paste(pink,(0,0),glow)
         image.paste(fill,(x*2,y*2),mask)
-    label(draw,((x+right)/2,(y+bottom)/2),percentage(value),24,WHITE,'bold','mm')
+    label(draw,((x+right)/2,(y+bottom)/2),caption or percentage(value),24,WHITE,'bold','mm')
 
 
-def number(value):return 'N/A' if value is None else f'{value:,.0f}'
-def percentage(value):return 'N/A' if value is None else f'{value:.0%}'
+def number(value):return 'Pending' if value is None else f'{value:,.0f}'
+def percentage(value):return 'Pending' if value is None else f'{value:.0%}'
+def display_count(value, coverage, key='diamonds'):
+    if value is not None:
+        return number(value)
+    info = coverage.get(key, {})
+    if info.get('reported'):
+        return number(info['known_total']) + '*'
+    return 'Pending'
+
+
 def ranked(managers,daily=False):
     return sorted(managers,key=lambda manager:((manager['daily'] if daily else manager['totals'])['diamonds'] is None,-((manager['daily'] if daily else manager['totals'])['diamonds'] or 0),manager['name'].lower()))
 
@@ -155,12 +164,12 @@ def render_manager_summary(data):
         dot=left+font(21).getlength(month)/2+19
         draw.ellipse(((dot-3)*2,155*2,(dot+3)*2,161*2),fill=PINK)
         label(draw,(dot+17,157),subtitle,21,MUTED,anchor='lm')
-        for x,right,title,value,kind,colors in [(26,347,'TOTAL DIAMONDS',number(agency),'diamonds',('#26A4FF','#A06BF0')),(362,664,'TARGET',number(target),'target',('#A669F7','#E452B8')),(680,998,'PROGRESS',percentage(progress),'progress',('#EB43A1','#F444A6'))]:
+        for x,right,title,value,kind,colors in [(26,347,'TOTAL DIAMONDS',display_count(agency,data.get('coverage',{})),'diamonds',('#26A4FF','#A06BF0')),(362,664,'TARGET',number(target) if target is not None else 'Not set','target',('#A669F7','#E452B8')),(680,998,'PROGRESS',percentage(progress),'progress',('#EB43A1','#F444A6'))]:
             panel(image,(x,202,right,370),colors)
             icon(image,draw,x+(64 if kind=='diamonds' else 49),279 if kind!='progress' else 261,kind)
             title_x=x+(125 if kind=='diamonds' else 105 if kind=='target' else 111)
             label(draw,(title_x,243),title,15,MUTED,tracking=1.1)
-            if kind=='progress':progress_bar(image,draw,(702,282,967,320),progress)
+            if kind=='progress':progress_bar(image,draw,(702,282,967,320),progress,None if target else 'No target')
             else:
                 fitted(draw,(title_x,296),value,right-title_x-17,56 if kind=='diamonds' else 51)
                 accent(image,(title_x,335,right-40,338),('#2F9EFF','#A855D6') if kind=='diamonds' else ('#C33CE9','#9B4BAE'))
@@ -171,7 +180,7 @@ def render_manager_summary(data):
         label(draw,(205,426),f'{cutoff.day} {cutoff:%b %Y}',17,MUTED)
         accent(image,(55,462,981,463),('#2CA9EF','#50405B'))
         label(draw,(56,494),'GROUP TOTAL',17,MUTED,'medium',tracking=1.5)
-        label(draw,(210,500),number(group_daily),46,WHITE,'bold','lm')
+        label(draw,(210,500),display_count(group_daily,data.get('daily_coverage',{})),46,WHITE,'bold','lm')
         accent(image,(210,529,339,532),('#32ABFF','#B955C5'))
         line(draw,(27,539,997,539),'#262B38')
         month_y=daily_bottom+25;month_bottom=1477+(slots-5)*146
@@ -193,21 +202,23 @@ def render_manager_summary(data):
                 rounded(draw,(51,y+23 if is_daily else y+17,86,y+59 if is_daily else y+53),8,'#040A15','#24548C',.65)
                 metric=manager['daily'] if is_daily else manager['totals']
                 label(draw,(69,center+2),str(offset+index+1) if metric['diamonds'] is not None else '-',25,BLUE,'medium','mm')
-                fitted(draw,(106 if is_daily else 97,center+2),manager['name'],202,27,WHITE,'bold')
+                fitted(draw,(106 if is_daily else 97,center+2),manager['name'],178,27,WHITE,'bold')
                 if is_daily:
-                    live=number(metric['went_live'])+('+' if metric.get('went_live_partial') else '')
-                    values=[number(metric['diamonds']),live,number(metric['valid_days']),percentage(metric['active_rate'])]
+                    live=number(metric['went_live'])+('+' if metric.get('went_live_partial') and metric['went_live'] is not None else '')
+                    counts = manager.get('daily_coverage', {})
+                    values=[display_count(metric['diamonds'], counts), live,
+                            display_count(metric['valid_days'], counts, 'days'), percentage(metric['active_rate'])]
                 else:
                     share=metric['diamonds']/agency if agency and metric['diamonds'] is not None else None
-                    values=[number(metric['diamonds']),percentage(share),number(manager['creator_count']),number(manager['valid_days'])]
+                    counts = manager.get('coverage', {})
+                    values=[display_count(metric['diamonds'], counts), '—' if agency == 0 else percentage(share),
+                            number(manager['creator_count']), display_count(manager['valid_days'], counts, 'days')]
                 for x,value,color in zip((365,547,712,901),values,(PINK,MUTED if is_daily else '#777CEC',MUTED,BLUE if is_daily else MUTED)):
-                    label(draw,(x,center+2),value,28,color,'bold','mm')
+                    fitted(draw,(x,center+2),value,146,28,color,'bold','mm')
                 if index<len(items)-1:line(draw,(27,y+row_height,997,y+row_height),'#151D2A')
             if not items:label(draw,(512,top+40),'No managers assigned yet',24,MUTED,anchor='mm')
         rows(daily[offset:offset+10],True);rows(monthly[offset:offset+10],False)
-        coverage=data.get('coverage',{}).get('diamonds')
-        if coverage and coverage['reported']<coverage['expected']:
-            label(draw,(512,height-31),f"Verified diamonds: {coverage['reported']}/{coverage['expected']} creators · known subtotal {number(coverage['known_total'])} · full total unavailable",17,MUTED,anchor='mm')
-        if len(managers)>10:label(draw,(512,height-25),f'Page {offset//10+1} of {(len(managers)+9)//10}',14,MUTED,anchor='mm')
+        label(draw,(55,height-30),'* Verified subtotal only     + Minimum confirmed live     Pending = incomplete data',18,MUTED,anchor='lm')
+        if len(managers)>10:label(draw,(912,height-30),f'Page {offset//10+1} of {(len(managers)+9)//10}',14,MUTED,anchor='mm')
         output=BytesIO();image.resize((1024,height),Image.Resampling.LANCZOS).save(output,'PNG');pages.append(output.getvalue())
     return pages
