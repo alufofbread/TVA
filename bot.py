@@ -8,6 +8,8 @@ import re
 import sys
 from datetime import date
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from stats_yesterday import render_yesterday, yesterday
 from uuid import uuid4
 
 import discord
@@ -383,6 +385,11 @@ async def help_command(interaction: discord.Interaction) -> None:
         inline=False,
     )
     embed.add_field(
+        name="/stats_yesterday",
+        value="Privately preview yesterday’s saved stats or the latest earlier report that month.",
+        inline=False,
+    )
+    embed.add_field(
         name="/stats_all",
         value="Send all saved creator stats dashboards to their /set-channel channels.",
         inline=False,
@@ -566,6 +573,42 @@ async def stats_command(interaction: discord.Interaction, creator_name: str, day
 @stats_command.autocomplete("creator_name")
 async def stats_creator_autocomplete(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
     return creator_autocomplete(current)
+
+
+@bot.tree.command(name="stats_yesterday", description="Privately preview yesterday's UK stats or the latest earlier report that month.")
+@app_commands.describe(creator_name="Select a creator or enter their exact username or ID", days="Graph length")
+@app_commands.choices(days=[app_commands.Choice(name="7 days", value=7), app_commands.Choice(name="3 days", value=3)])
+@app_commands.check(bot_controller_check)
+async def stats_yesterday_command(interaction: discord.Interaction, creator_name: str, days: int = 7) -> None:
+    target = yesterday()
+    await interaction.response.defer(thinking=True, ephemeral=True)
+    with TemporaryDirectory() as folder:
+        path = Path(folder) / "stats.png"
+        async with bot.automation_lock:
+            key = creator_name.strip().lstrip('@').casefold()
+            matches = [c for c in bot.database.get_creators()
+                       if key in (c.creator_id.casefold(), c.creator_name.casefold())]
+            if len(matches) != 1:
+                await interaction.followup.send("Select one creator from the suggestions.", ephemeral=True)
+                return
+            actual = await asyncio.to_thread(render_yesterday, bot.database, matches[0].creator_id,
+                                             target, path, days)
+        if actual is None:
+            await interaction.followup.send(
+                f"No saved report for this creator from 01 {target:%b} through {target:%d %b %Y}.", ephemeral=True)
+            return
+        caption = (f"Stats through {actual:%d %b %Y} (UK)" if actual == target else
+                   f"No report for {target:%d %b %Y}. Showing the latest saved report through {actual:%d %b %Y} (UK).")
+        card = discord.File(path, filename=f"stats-{actual}.png")
+        try:
+            await interaction.followup.send(caption, file=card, ephemeral=True)
+        finally:
+            card.close()
+
+
+@stats_yesterday_command.autocomplete("creator_name")
+async def yesterday_creator_autocomplete(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
+    return creator_autocomplete(current) if can_use_bot(interaction.user) else []
 
 
 @bot.tree.command(name="all-referrals", description="Generate a dashboard of all active referrals and rewards owed.")
